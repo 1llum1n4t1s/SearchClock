@@ -21,7 +21,7 @@ bun --bun run build               # check-domains → generate-icons → generat
 
 単一テスト実行: `bun test --test-name-pattern '<pattern>' src/shared/presets.test.js`
 
-Chrome がない Windows 環境では `PUPPETEER_EXECUTABLE_PATH` に Edge の `msedge.exe` の絶対パスを設定して `bun --bun run test` と `bun --bun run build` を実行する。
+ストア画像（`generate-screenshots`。`build` に含む）は、vitrina が puppeteer 既定の Chrome for Testing を使い、キャッシュに無ければインストール済みの Chrome へ自動で切り替える（ブラウザ本体はダウンロードしない）。拡張自身のテスト（`src/content/content.test.mjs`）は Chrome for Testing しか探さないため、それが無い環境では `PUPPETEER_EXECUTABLE_PATH` にインストール済みの Chrome（Chrome もなければ Edge の `msedge.exe`）の絶対パスを設定して `bun --bun run test` を実行する。この指定は vitrina でも最優先になる。
 
 Linter は未導入。Chrome で `chrome://extensions` → 「パッケージ化されていない拡張機能を読み込む」で動作確認する。
 
