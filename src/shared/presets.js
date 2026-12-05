@@ -50,7 +50,7 @@ const QDR_PREFIX = 'qdr:';
 //   - background.js の BADGE_BG（拡張アイコンのバッジ背景）
 //   - content.js の THEME_LIGHT --accent（注入パネルのアクセント）
 // 値変更時に 2 箇所がズレないよう、ここを唯一の真実の源とする。
-const ACCENT_COLOR = '#6B4FB3';
+const ACCENT_COLOR = '#2F5D8A';
 
 // tbs パラメータから qdr セグメントを抽出。Google の tbs は複合形式
 // （"qdr:y,sbd:1" / "isz:l,qdr:y" など）を取りうるので , 区切りで qdr のみ拾う。
@@ -76,7 +76,7 @@ const QDR_INDEX_LABELS = Object.fromEntries(
 );
 
 // qdr の PRESETS 内インデックスを 2 桁ゼロパディング文字列で返す（"01", "00", "—"）
-// editorial 風の "No." プレフィックスは呼び出し側（content.js）で連結する
+// 現在パネルは使っていない（テスト対象の純粋関数として残す）
 function refPresetIndex(qdr) {
   return QDR_INDEX_LABELS[qdr || ''] ?? '—';
 }

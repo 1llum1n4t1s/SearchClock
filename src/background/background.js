@@ -25,7 +25,7 @@ const SKIP_RULE_ID = 2;    // 既に qdr を含む tbs はそのまま通す
 const MERGE_RULE_ID = 3;   // tbs 有り & qdr 無し: 既存セグメント保持して qdr を先頭に挿入
 
 // バッジ色
-//   ON: 紫アクセント（presets.js の ACCENT_COLOR を共有、CSS --accent ライト値と一致）
+//   ON: インクブルーのアクセント（presets.js の ACCENT_COLOR を共有。パネルの配色とは独立）
 //   OFF: 灰（once モードの「動いてはいるが控えめ」を示す）
 const BADGE_BG = ACCENT_COLOR;
 const BADGE_BG_OFF = '#9b948b';

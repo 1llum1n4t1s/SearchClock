@@ -1,6 +1,6 @@
 // SearchClock — Google検索ページに設定パネルを埋め込み
 // Shadow DOMでスタイルを完全に分離、Googleのライト/ダークテーマに自動対応
-// PRESETS / QDR_LABEL_KEYS / VALID_QDR_VALUES / DEFAULT_SETTINGS / refPresetIndex /
+// PRESETS / QDR_LABEL_KEYS / VALID_QDR_VALUES / DEFAULT_SETTINGS /
 // TBS_PARAM_KEY / QDR_PREFIX / extractQdrFromTbs / isSameSearchContext は
 // src/shared/presets.js から注入される
 // （同一 content_scripts 内で共有、manifest.json の js 配列で先に読み込まれる）
@@ -37,7 +37,7 @@ function applyUiLanguage(root, shadow) {
   if (stack) {
     // placeRoot が root の inline style を作り直すため、書体はインライン style ではなくシャドウ内の :host に置く
     shadow.appendChild(Object.assign(document.createElement('style'), {
-      textContent: `:host { --sc-sans: ${stack}; --sc-serif: ${stack}; }`,
+      textContent: `:host { --sc-sans: ${stack}; }`,
     }));
   }
 }
@@ -243,7 +243,6 @@ function initSearchClock() {
   const refs = {
     status: shadow.getElementById('sc-status'),
     tbs: shadow.getElementById('sc-tbs'),
-    issueNo: shadow.getElementById('sc-issue-no'),
     panel: shadow.getElementById('sc-panel'),
     keepInput: shadow.getElementById('sc-keep-input'),
     keepWrap: shadow.getElementById('sc-keep'),
@@ -461,7 +460,6 @@ function updateUI(refs, qdr, keepSetting) {
 
   refs.status.textContent = qdrToLabel(qdr);
   refs.tbs.textContent = qdr ? `${QDR_PREFIX}${qdr}` : '—';
-  refs.issueNo.textContent = refPresetIndex(qdr);
   refs.panel.classList.toggle('is-active', !!qdr);
 
   const canKeep = !!qdr && VALID_QDR_VALUES.has(qdr);
@@ -507,11 +505,6 @@ function el(tag, props = {}, children = []) {
   return node;
 }
 
-// 区切り点（dot separator）
-function buildDot() {
-  return el('span', { className: 'sc-dot', attrs: { 'aria-hidden': 'true' }, text: '·' });
-}
-
 // プリセット 1 個分（radio + chip）。value='' は「オフ」として別配色にする。
 function buildPresetChip({ shortKey, en, value }) {
   return el('label', { className: 'sc-preset', dataset: value ? undefined : { off: 'true' } }, [
@@ -525,7 +518,7 @@ function buildPresetChip({ shortKey, en, value }) {
 
 // パネルを DOM API で組み立てる。サイドに置く縦長コンパクト構成:
 //   1 段目: mark · title …… モードチップ
-//   2 段目: No. · 状態 …… tbs
+//   2 段目: 状態 …… tbs
 //   3 段目: プリセット（4 列グリッド）
 //   4 段目: 「期間を維持」switch
 // id 付きの要素は initSearchClock の refs と updateUI が参照する。
@@ -540,11 +533,6 @@ function buildPanel() {
     ]),
     // ─── 状態行 ─────
     el('div', { className: 'sc-status-row' }, [
-      el('span', { className: 'sc-issue' }, [
-        el('span', { className: 'sc-issue-en', text: 'No.' }),
-        el('span', { className: 'sc-issue-no', id: 'sc-issue-no', text: '—' }),
-      ]),
-      buildDot(),
       el('span', { className: 'sc-status', id: 'sc-status', text: Localizer.t('statusNone', undefined, 'No period set') }),
       // tbs ラベル（右寄せ）
       el('span', { className: 'sc-tbs-wrap' }, [
@@ -597,35 +585,35 @@ function buildLogoSvg(size) {
 // web_accessible_resources でのフォント公開は廃止）
 // Hiragino Sans / Noto Sans JP / Segoe UI が日本語環境ではほぼ常に利用可能
 
-// テーマ変数（ライト = ラベンダー紙×紫、ダーク = 墨黒×明紫）
+// テーマ変数（無彩色寄りのグラファイト 1 本のランプ。アクセントはインクブルー）
+// アクセントの用途は選択中のチップ・維持スイッチ ON・フォーカスリングだけ
+// （バッジ用の ACCENT_COLOR とは別に、パネル専用の値をここで持つ）
 const THEME_DARK = `
     :host {
-      --ink: #efe8df;
-      --ink-soft: #b0a89c;
-      --ink-faint: #6b6358;
-      --paper: #1d181f;
-      --paper-deep: #14101a;
-      --paper-card: #25202a;
-      --rule: #3a3340;
-      --rule-strong: #54454f;
-      --accent: #a892e2;
-      --accent-deep: #c2b0eb;
-      --accent-soft: #2a2240;
+      --ink: #ececea;
+      --ink-soft: #b4b6ba;
+      --ink-faint: #8d9095;
+      --paper: #1f2023;
+      --paper-deep: #17181a;
+      --paper-card: #28292c;
+      --rule: #3a3b3f;
+      --rule-strong: #4c4e53;
+      --accent: #8fb4d9;
+      --on-accent: #101418;
     }
   `;
 const THEME_LIGHT = `
     :host {
-      --ink: #1f1c2b;
-      --ink-soft: #564f6b;
-      --ink-faint: #988ea7;
-      --paper: #fbfaff;
-      --paper-deep: #f3f0fa;
+      --ink: #1f2124;
+      --ink-soft: #52565b;
+      --ink-faint: #6b6f74;
+      --paper: #f7f7f6;
+      --paper-deep: #ededec;
       --paper-card: #ffffff;
-      --rule: #e4dff0;
-      --rule-strong: #cdc5e0;
-      --accent: ${ACCENT_COLOR};
-      --accent-deep: #4D3590;
-      --accent-soft: #ede9f7;
+      --rule: #dcdcda;
+      --rule-strong: #c2c3c0;
+      --accent: #2f5d8a;
+      --on-accent: #ffffff;
     }
   `;
 
@@ -638,200 +626,140 @@ const STYLES_COMMON = `
       margin: 0;
       font-family: var(--sc-sans, "Hiragino Sans", "Noto Sans JP", "Segoe UI", system-ui, sans-serif);
       font-size: 12px;
+      font-weight: 400;
       line-height: 1.4;
+      letter-spacing: 0;
+      font-variant-numeric: tabular-nums;
       color: var(--ink);
+      --sc-mono: "SFMono-Regular", "Cascadia Mono", Consolas, "Courier New", monospace;
+      --sc-ease: ease;
     }
 
     .sc-panel {
       background: var(--paper);
       border: 1px solid var(--rule);
-      border-radius: 10px;
+      border-radius: 12px;
       overflow: hidden;
-      position: relative;
-      transition: border-color 200ms ease, box-shadow 200ms ease;
-    }
-    /* 上端の小口飾り（accent + ink） */
-    .sc-panel::before {
-      content: "";
-      position: absolute;
-      top: 0; left: 14px; right: 14px;
-      height: 1.5px;
-      background: linear-gradient(
-        to right,
-        var(--accent) 0,
-        var(--accent) 24px,
-        var(--ink) 24px,
-        var(--ink) 26px,
-        transparent 26px
-      );
-    }
-    .sc-panel.is-active {
-      border-color: var(--rule-strong);
-      box-shadow: inset 2px 0 0 var(--accent);
     }
 
     /* ── Header（mark · title …… モードチップ） ─────────── */
     .sc-header {
       display: flex;
       align-items: center;
-      gap: 6px;
-      padding: 7px 10px 4px;
-      min-height: 26px;
+      gap: 8px;
+      padding: 8px 12px 4px;
+      min-height: 28px;
       flex-wrap: nowrap;
       overflow: hidden;
     }
     .sc-header .sc-mode-chip { margin-left: auto; }
 
-    /* ── 状態行（No. · 状態 …… tbs） ─────────── */
+    /* ── 状態行（状態 …… tbs） ─────────── */
     .sc-status-row {
       display: flex;
       align-items: baseline;
-      gap: 5px;
-      padding: 0 10px 5px;
-      border-bottom: 1px dashed var(--rule);
+      gap: 8px;
+      padding: 0 12px 8px;
+      border-bottom: 1px solid var(--rule);
       flex-wrap: nowrap;
       overflow: hidden;
     }
     .sc-mark {
       display: inline-grid; place-items: center;
-      width: 18px; height: 18px;
-      color: var(--accent);
+      width: 16px; height: 16px;
+      color: var(--ink-soft);
       flex-shrink: 0;
       align-self: center;
     }
     .sc-logo { display: block; }
 
     .sc-title {
-      font-family: var(--sc-serif, "Hiragino Mincho ProN", "Hiragino Mincho Pro", "Noto Serif JP", Georgia, serif);
-      font-size: 12px;
-      font-weight: 600;
-      letter-spacing: 0.04em;
+      font-size: 13px;
+      font-weight: 500;
       color: var(--ink);
       flex-shrink: 0;
-    }
-
-    .sc-dot {
-      color: var(--ink-faint);
-      font-size: 11px;
-      line-height: 1;
-      flex-shrink: 0;
-    }
-
-    .sc-issue {
-      display: inline-flex; align-items: baseline; gap: 3px;
-      font-family: "SFMono-Regular", "Cascadia Mono", Consolas, "Courier New", monospace;
-      font-size: 9px;
-      color: var(--ink-faint);
-      letter-spacing: 0.08em;
-      flex-shrink: 0;
-    }
-    .sc-issue-en {
-      font-style: italic;
-      font-family: var(--sc-serif, "Hiragino Mincho ProN", "Hiragino Mincho Pro", "Noto Serif JP", Georgia, serif);
-    }
-    .sc-issue-no {
-      font-variant-numeric: tabular-nums;
-      color: var(--accent-deep);
-      font-weight: 600;
-      font-size: 10.5px;
     }
 
     .sc-status {
-      font-family: var(--sc-serif, "Hiragino Mincho ProN", "Hiragino Mincho Pro", "Noto Serif JP", Georgia, serif);
-      font-size: 11.5px;
-      font-weight: 600;
-      letter-spacing: 0.03em;
-      color: var(--ink);
+      font-size: 12px;
+      font-weight: 400;
+      color: var(--ink-soft);
       min-width: 0;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    .sc-panel.is-active .sc-status { color: var(--accent-deep); }
+    .sc-panel.is-active .sc-status { color: var(--ink); }
 
     .sc-tbs-wrap {
       margin-left: auto;
-      display: inline-flex; align-items: baseline; gap: 2px;
-      font-family: "SFMono-Regular", "Cascadia Mono", Consolas, "Courier New", monospace;
-      font-size: 9.5px;
-      letter-spacing: 0.04em;
-      font-variant-numeric: tabular-nums;
+      display: inline-flex; align-items: baseline; gap: 0;
+      font-family: var(--sc-mono);
+      font-size: 11px;
       flex-shrink: 0;
     }
     .sc-tbs-label { color: var(--ink-faint); }
-    .sc-tbs { color: var(--ink-soft); }
-    .sc-panel.is-active .sc-tbs { color: var(--accent); font-weight: 600; }
+    .sc-tbs { color: var(--ink-faint); }
+    .sc-panel.is-active .sc-tbs { color: var(--ink); }
 
     /* ── Mode chip（1回限り / 維持中の常時可視化） ── */
     .sc-mode-chip {
-      display: inline-flex;
-      align-items: center;
-      padding: 2px 7px;
-      border-radius: 99px;
-      font-family: var(--sc-sans, "Hiragino Sans", "Noto Sans JP", "Segoe UI", sans-serif);
-      font-size: 9.5px;
-      letter-spacing: 0.06em;
-      font-weight: 600;
+      font-size: 11px;
+      font-weight: 400;
       flex-shrink: 0;
-      border: 1px solid var(--rule-strong);
-      background: var(--paper-deep);
-      color: var(--ink-soft);
-      transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+      white-space: nowrap;
+      color: var(--ink-faint);
+      transition: color 120ms var(--sc-ease);
     }
     .sc-mode-chip[data-mode="keep"] {
-      background: var(--accent-soft);
-      color: var(--accent-deep);
-      border-color: var(--accent);
+      color: var(--ink-soft);
     }
 
     /* ── Footer（期間を維持） ─────────────── */
     .sc-footer {
       display: flex;
       justify-content: flex-end;
-      padding: 0 10px 8px;
+      padding: 0 12px 12px;
     }
 
     /* ── Switch（期間を維持） ─────────────── */
     .sc-keep {
       display: inline-flex;
       align-items: center;
-      gap: 7px;
-      padding: 2px 8px 2px 10px;
+      gap: 8px;
+      padding: 4px 8px 4px 12px;
       background: var(--paper-card);
       border: 1px solid var(--rule);
-      border-radius: 99px;
+      border-radius: 8px;
       cursor: pointer;
       flex-shrink: 0;
       transition:
-        background 140ms ease,
-        border-color 140ms ease;
+        background-color 120ms var(--sc-ease),
+        border-color 120ms var(--sc-ease);
     }
     .sc-keep:hover {
       border-color: var(--rule-strong);
     }
-    .sc-keep:has(input:checked) {
-      background: var(--accent-soft);
-      border-color: var(--accent);
-    }
     .sc-keep-label {
-      font-family: var(--sc-sans, "Hiragino Sans", "Noto Sans JP", "Segoe UI", sans-serif);
-      font-size: 11.5px;
-      letter-spacing: 0.04em;
+      font-size: 12px;
       color: var(--ink-soft);
-      font-weight: 500;
+      font-weight: 400;
       user-select: none;
-      transition: color 140ms ease;
+      transition: color 120ms var(--sc-ease);
     }
     .sc-keep:hover .sc-keep-label { color: var(--ink); }
     .sc-keep:has(input:checked) .sc-keep-label {
-      color: var(--accent-deep);
-      font-weight: 600;
+      color: var(--ink);
+    }
+    .sc-keep:has(input:focus-visible) {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
     }
 
     .sc-keep-switch {
       position: relative;
-      width: 26px;
-      height: 14px;
+      width: 28px;
+      height: 16px;
       flex-shrink: 0;
     }
     .sc-keep-switch input {
@@ -848,30 +776,26 @@ const STYLES_COMMON = `
       position: absolute;
       inset: 0;
       background: var(--rule-strong);
-      border-radius: 5px;
-      transition: background 180ms ease;
+      border-radius: 4px;
+      transition: background-color 120ms var(--sc-ease);
     }
     .sc-keep-track::before {
       content: "";
       position: absolute;
-      width: 10px;
-      height: 10px;
+      width: 12px;
+      height: 12px;
       top: 2px;
       left: 2px;
-      background: var(--paper);
-      border-radius: 3px;
-      transition: transform 200ms cubic-bezier(0.65, 0, 0.35, 1);
-      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+      background: var(--paper-card);
+      border-radius: 2px;
+      transition: transform 120ms var(--sc-ease);
     }
     .sc-keep-switch input:checked + .sc-keep-track {
       background: var(--accent);
     }
     .sc-keep-switch input:checked + .sc-keep-track::before {
       transform: translateX(12px);
-    }
-    .sc-keep-switch input:focus-visible + .sc-keep-track {
-      outline: 2px solid var(--accent);
-      outline-offset: 2px;
+      background: var(--on-accent);
     }
 
     /* ── Presets（幅 380px で 4 列 × 3 段に収める） ──────────── */
@@ -879,7 +803,7 @@ const STYLES_COMMON = `
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 4px;
-      padding: 7px 10px 7px;
+      padding: 8px 12px;
     }
 
     .sc-preset {
@@ -900,32 +824,33 @@ const STYLES_COMMON = `
       align-items: baseline;
       justify-content: center;
       gap: 4px;
-      padding: 4px 4px 3px;
+      padding: 4px;
       background: var(--paper-card);
       border: 1px solid var(--rule);
-      border-radius: 5px;
+      border-radius: 8px;
       transition:
-        border-color 140ms ease,
-        background 140ms ease,
-        color 140ms ease;
+        border-color 120ms var(--sc-ease),
+        background-color 120ms var(--sc-ease),
+        color 120ms var(--sc-ease);
       user-select: none;
       text-align: center;
-      line-height: 1.15;
-      min-height: 24px;
+      min-height: 32px;
+      box-sizing: border-box;
       white-space: nowrap;
+      overflow: hidden;
     }
     .sc-chip-jp {
-      font-size: 10.5px;
-      font-weight: 600;
+      font-size: 12px;
+      font-weight: 500;
       color: var(--ink);
-      letter-spacing: 0.02em;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .sc-chip-en {
-      font-family: "SFMono-Regular", "Cascadia Mono", Consolas, "Courier New", monospace;
-      font-size: 8px;
+      font-family: var(--sc-mono);
+      font-size: 11px;
       color: var(--ink-faint);
-      letter-spacing: 0.06em;
-      font-variant-numeric: tabular-nums;
     }
 
     .sc-preset:hover .sc-chip {
@@ -935,21 +860,22 @@ const STYLES_COMMON = `
 
     .sc-preset input:checked + .sc-chip {
       border-color: var(--accent);
-      background: var(--accent-soft);
+      background: var(--accent);
     }
-    .sc-preset input:checked + .sc-chip .sc-chip-jp { color: var(--accent-deep); }
-    .sc-preset input:checked + .sc-chip .sc-chip-en { color: var(--accent); }
+    .sc-preset input:checked + .sc-chip .sc-chip-jp,
+    .sc-preset input:checked + .sc-chip .sc-chip-en { color: var(--on-accent); }
 
+    /* 「オフ」の選択中はアクセントを使わず、面と罫線だけで示す */
     .sc-preset[data-off="true"] input:checked + .sc-chip {
       background: var(--paper-deep);
-      border-color: var(--ink);
+      border-color: var(--ink-soft);
     }
     .sc-preset[data-off="true"] input:checked + .sc-chip .sc-chip-jp { color: var(--ink); }
     .sc-preset[data-off="true"] input:checked + .sc-chip .sc-chip-en { color: var(--ink-soft); }
 
     .sc-preset input:focus-visible + .sc-chip {
       outline: 2px solid var(--accent);
-      outline-offset: 1px;
+      outline-offset: 2px;
     }
 
     @media (prefers-reduced-motion: reduce) {
