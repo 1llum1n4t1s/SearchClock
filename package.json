@@ -1,6 +1,6 @@
 {
   "name": "search-clock",
-  "version": "1.0.15",
+  "version": "1.0.16",
   "type": "commonjs",
   "packageManager": "bun@1.4.5",
   "description": "Chrome extension to fix Google search time period filters",
