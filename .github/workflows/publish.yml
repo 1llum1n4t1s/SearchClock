@@ -1,4 +1,4 @@
-name: Publish to Chrome Web Store
+name: Publish to Chrome Web Store + Firefox AMO
 # CWS は「アップロード」と「審査への申請」を別 workflow に分けている。
 # この workflow は検証済みZIPを下書きとしてアップロードするだけで、申請しない。
 # 申請は掲載画像などを Dashboard で整えた後に、cws-submit.yml を手動で実行する。
@@ -145,3 +145,92 @@ jobs:
         run: |
           pwsh -NoProfile -File scripts/Test-PublishCws.ps1 -WorkDirectory "$RUNNER_TEMP/cws-publisher-tests"
           pwsh -NoProfile -File scripts/Publish-Cws.ps1 -Archive "search-clock.zip" -ExpectedSha256 "$PACKAGE_SHA256" -Stage Upload
+
+  publish-firefox:
+    name: Firefox AMO に submission
+    runs-on: ubuntu-latest
+    # Chrome publish が失敗（同 version 重複 upload 等）しても Firefox AMO は独立して submit する。
+    # cancelled() のときだけ skip。
+    if: ${{ success() || failure() }}
+    env:
+      # CI では generate-icons（sharp）しか実行しないので puppeteer の Chromium DL は不要
+      PUPPETEER_SKIP_DOWNLOAD: '1'
+    steps:
+      - name: Checkout release commit with native git
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" submodule update --init --recursive
+
+      - name: タグと manifest バージョンの整合性を確認
+        # タグ（厳密な v<x.y.z>・軽量タグがこの commit を指す・既定ブランチの祖先）と manifest の版の一致を、無条件に確認する。
+        # Secrets を使う step より前に置く。
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(grep -oP '(?<="version": ")[^"]+' manifest.firefox.json)
+          [[ "$GITHUB_REF_TYPE" == tag ]] || { echo "::error::タグ以外では配信しません: $GITHUB_REF"; exit 1; }
+          [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "::error::版タグ v<x.y.z> の形ではありません: $GITHUB_REF_NAME"; exit 1; }
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::commit id が不正です"; exit 1; }
+          [[ "$GITHUB_REF_NAME" == "v$version" ]] || { echo "::error::タグ ($GITHUB_REF_NAME) と manifest.firefox.json の版 ($version) が一致しません。期待値: v$version"; exit 1; }
+          # 軽量タグで、いまもこの commit を指すこと（注釈付きタグ・付け替え済みのタグを拒否する）。
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$GITHUB_REF_NAME" --jq '.object.type + " " + .object.sha')" == "commit $GITHUB_SHA" ]] \
+            || { echo "::error::タグ $GITHUB_REF_NAME が $GITHUB_SHA を指す軽量タグではありません"; exit 1; }
+          # 既定ブランチの祖先であること（depth=1 の checkout では判定できないので compare API を使う）。
+          default="$(gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch)"
+          [[ "$default" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "::error::既定ブランチ名が不正です"; exit 1; }
+          cmp="$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...$default?per_page=1" --jq '.status + " " + (.behind_by | tostring)')"
+          [[ "$cmp" == "ahead 0" || "$cmp" == "identical 0" ]] || { echo "::error::$default の祖先ではありません ($cmp)"; exit 1; }
+          echo "✅ 配信対象: $GITHUB_REF_NAME ($GITHUB_SHA)"
+
+      - name: Prepare native Bun build toolchain
+        shell: pwsh
+        run: ./scripts/Initialize-BunBuild.ps1 -VersionFile 'package.json'
+
+      - name: 依存インストール
+        run: bun run deps
+      - name: package.json バージョンも一致するか確認
+        run: |
+          fv=$(bun -p "require('./manifest.firefox.json').version")
+          cv=$(bun -p "require('./manifest.json').version")
+          pv=$(bun -p "require('./package.json').version")
+          if [ "$fv" != "$cv" ] || [ "$fv" != "$pv" ]; then
+            echo "::error::version 不一致 firefox=$fv chrome=$cv package=$pv"
+            exit 1
+          fi
+
+      - name: アイコン生成
+        run: bun scripts/generate-icons.js
+
+      - name: Firefox 用ソースディレクトリを構築
+        # manifest.firefox.json を manifest.json として配置し、_locales / icons / src（テスト除く）を同梱。
+        # background は manifest.firefox.json 側で scripts 配列にしてある（Firefox MV3 は service_worker 非対応）。
+        run: bun scripts/build-firefox.js
+
+      - name: web-ext lint（AMO validator 相当チェック）
+        run: bun --bun run web-ext lint --source-dir=firefox-build
+
+      - name: Firefox AMO に HTTP submission
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          pwsh -NoProfile -File scripts/Test-PublishAmo.ps1 -WorkDirectory "$RUNNER_TEMP/amo-publisher-tests"
+          test ! -e firefox-build/.amo-upload-uuid
+          mkdir -p web-ext-artifacts
+          ARCHIVE="$GITHUB_WORKSPACE/web-ext-artifacts/unsigned-submission.xpi"
+          test ! -e "$ARCHIVE"
+          pwsh -NoProfile -File scripts/Test-FirefoxArchive.ps1 -WorkDirectory "$RUNNER_TEMP/firefox-archive-tests"
+          pwsh -NoProfile -File scripts/New-FirefoxArchive.ps1 -SourceDirectory firefox-build -Archive "$ARCHIVE" > web-ext-artifacts/build-receipt.json
+          VERSION=$(python3 -c 'import json; print(json.load(open("firefox-build/manifest.json"))["version"])')
+          ADDON_ID=$(python3 -c 'import json; m=json.load(open("firefox-build/manifest.json")); print(m.get("browser_specific_settings",m.get("applications",{}))["gecko"]["id"])')
+          SHA256=$(python3 -c 'import json; print(json.load(open("web-ext-artifacts/build-receipt.json"))["sha256"])')
+          pwsh -NoProfile -File scripts/Publish-Amo.ps1 -Archive "$ARCHIVE" -Metadata .amo-metadata.json -AddonId "$ADDON_ID" -ExpectedVersion "$VERSION" -ExpectedSha256 "$SHA256"

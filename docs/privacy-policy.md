@@ -18,7 +18,7 @@ Google検索のURLに期間指定パラメータ（tbs=qdr:VALUE）を自動付�
 ### storage
 ユーザーが選択した期間設定（qdr）と動作モード（「期間を維持」のオン／オフ）を保存し、ブラウザ再起動後も設定を維持するために使用します。保存されるデータは設定値のみで、個人情報は含まれません。
 
-### host_permissions (www.google.com等)
+### host_permissions (www.google.com など)
 Google検索URLのリダイレクト（期間パラメータ付与）を実行するために必要です。Google検索ページ以外のサイトには一切影響しません。
 
 ## 外部通信

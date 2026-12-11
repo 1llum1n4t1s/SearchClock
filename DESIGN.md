@@ -19,6 +19,7 @@ SearchClock は、Google Web 検索の `tbs` クエリパラメータへ期間�
 | `src/**/*.test.*` | 共有プリセットと `tbs` 解析、サービスワーカーの状態競合、コンテンツUIの再注入を回帰テストで検証する。 |
 | `scripts/` | Google ドメイン定義の同期検査、SVGからの配布用アイコン生成、Chrome 起動用プロファイルのシード（`chrome-profile-seed.mjs`）、CWS 公開（`Publish-Cws.ps1` / `CwsPublisher.cs`）とその HTTP fixture テスト（`Test-PublishCws.ps1`）を持つ。 |
 | `webstore/` | Chrome Web Store 掲載文と掲載画像の設定（`store-assets.json`・固定ページ `fixtures/`）、画像生成キット（`vitrina/`、正本は Kagayoi.Support の逐語コピー）を保持し、実拡張を撮影して9言語の掲載画像を生成する。製品ランタイムには含めない。 |
+| `manifest.firefox.json` | Firefox 142 以降用定義。background を `scripts` 配列で起動し、Gecko ID と `data_collection_permissions: none` を持つ。`scripts/build-firefox.js` が `firefox-build/` を生成し、AMO 提出（`Publish-Amo.*`・`New-FirefoxArchive.ps1`）は [docs/agents/firefox-amo.md](docs/agents/firefox-amo.md) を正本とする。 |
 | `zip.ps1` / `zip.sh` | `manifest.json`、`_locales/`、ランタイム用の `src/`、`icons/` だけを配布ZIPへ格納し、テストは除外する。 |
 | `.github/workflows/publish.yml` | 版タグ `v<x.y.z>` の push を契機に検証・パッケージングし、Chrome Web Storeへ下書きとしてアップロードする（審査へは申請しない）。Actionsはcommit SHAで固定する。 |
 | `.github/workflows/cws-submit.yml` | 手動実行。Dashboardで掲載画像を整えた後、同じcommitのアップロード成功を確認して審査へ申請する。 |

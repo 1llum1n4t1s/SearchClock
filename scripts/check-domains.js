@@ -57,6 +57,12 @@ function main() {
     diff('manifest.content_scripts.matches', bgDomains, matches),
     diff('manifest.host_permissions', bgDomains, hostPerms),
   ];
+  // Firefox 版 manifest も同じドメインを持つこと
+  const firefox = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.firefox.json'), 'utf8'));
+  checks.push(
+    diff('manifest.firefox.content_scripts.matches', bgDomains, extractFromManifest(firefox, 'matches')),
+    diff('manifest.firefox.host_permissions', bgDomains, extractFromManifest(firefox, 'host_permissions')),
+  );
 
   const failed = checks.filter((c) => !c.ok);
 
@@ -73,7 +79,7 @@ function main() {
     console.error('\n❌ 同期失敗: manifest.json と background.js のドメインリストを揃えてください。');
     process.exit(1);
   }
-  console.log('\n🎉 全 3 箇所のドメインリストが一致しています。');
+  console.log('\n🎉 全 5 箇所のドメインリストが一致しています。');
 }
 
 main();

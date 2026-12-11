@@ -1,0 +1,78 @@
+{
+  "manifest_version": 3,
+  "default_locale": "en",
+  "name": "__MSG_appName__",
+  "description": "__MSG_appDescription__",
+  "version": "1.0.16",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "{8990b5d4-a28a-4012-89d7-f2d928f3a8b3}",
+      "strict_min_version": "142.0",
+      "data_collection_permissions": {
+        "required": [
+          "none"
+        ]
+      }
+    }
+  },
+  "action": {
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    },
+    "default_title": "__MSG_appName__"
+  },
+  "icons": {
+    "16": "icons/icon-16.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "background": {
+    "scripts": [
+      "src/shared/ui-localizer.js",
+      "src/shared/presets.js",
+      "src/background/background.js"
+    ]
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://www.google.com/search*",
+        "*://www.google.co.jp/search*",
+        "*://www.google.co.uk/search*",
+        "*://www.google.ca/search*",
+        "*://www.google.com.au/search*",
+        "*://www.google.de/search*",
+        "*://www.google.fr/search*",
+        "*://www.google.es/search*",
+        "*://www.google.it/search*",
+        "*://www.google.co.kr/search*",
+        "*://www.google.com.br/search*"
+      ],
+      "js": [
+        "src/shared/ui-localizer.js",
+        "src/shared/presets.js",
+        "src/content/content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "permissions": [
+    "declarativeNetRequest",
+    "storage"
+  ],
+  "host_permissions": [
+    "*://www.google.com/*",
+    "*://www.google.co.jp/*",
+    "*://www.google.co.uk/*",
+    "*://www.google.ca/*",
+    "*://www.google.com.au/*",
+    "*://www.google.de/*",
+    "*://www.google.fr/*",
+    "*://www.google.es/*",
+    "*://www.google.it/*",
+    "*://www.google.co.kr/*",
+    "*://www.google.com.br/*"
+  ]
+}

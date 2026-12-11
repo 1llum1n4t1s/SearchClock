@@ -2,7 +2,11 @@
 // declarativeNetRequestを使って検索前にURLを書き換える
 // アイコンクリックで Google を新タブで開き、バッジで現在の qdr を表示する
 
-importScripts('../shared/ui-localizer.js', '../shared/presets.js');
+// Chrome は Service Worker の importScripts で共有スクリプトを読む。
+// Firefox は manifest.firefox.json の background.scripts が同じ順序で先に読み込むため importScripts は無い。
+if (typeof importScripts === 'function') {
+  importScripts('../shared/ui-localizer.js', '../shared/presets.js');
+}
 
 const GOOGLE_DOMAINS = [
   // NOTE: manifest.json の content_scripts.matches / host_permissions と必ず同期すること。

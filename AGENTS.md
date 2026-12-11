@@ -4,7 +4,7 @@
 
 ## プロジェクト概要
 
-SearchClock — Google検索の期間指定を固定化するChrome拡張機能（Manifest V3）。
+SearchClock — Google検索の期間指定を固定化するChrome / Firefox拡張機能（Manifest V3）。
 
 検索結果ページのパネルで一回限りの期間指定（既定）と維持モードを選べる。利用者向けの機能・使い方は [README.md](README.md)、動作の詳細は [DESIGN.md](DESIGN.md) を参照する。
 
@@ -16,6 +16,7 @@ bun --bun run test                    # 共有関数、SW競合、コンテン�
 bun --bun run check-domains       # manifest.json と background.js のドメインリスト同期検証（ズレで exit 1）
 bun --bun run generate-icons      # icons/icon.svg → icons/icon-{16,48,128}.png（1つでも失敗で exit 1）
 bun --bun run generate-screenshots # webstore/store-assets.json → webstore/images/<locale>/screenshot-NN.png + tile-*.png（vitrina。Windows は release=実拡張で 9 言語、それ以外は smoke。失敗時 exit 1）
+bun --bun run lint:firefox        # firefox-build/ を作り web-ext lint（エラー0が条件）
 bun --bun run build               # check-domains → generate-icons → generate-screenshots を順次実行
 ```
 
@@ -47,6 +48,10 @@ pwsh -NoProfile -File zip.ps1                      # Windows
 `manifest.json`, `_locales/`, `src/`, `icons/` を `search-clock.zip` に含める。`src/**/*.test.*`, `node_modules`, `webstore/`, `docs/`, `scripts/` は含まない。
 両スクリプトは依存関係の固定インストールとアイコン生成を行い、失敗時は終了する。テスト・ドメイン同期検査・ストア画像生成は行わないため、配布前に上記の必須検証を済ませる。
 
+## Firefox（AMO）
+
+`manifest.firefox.json` と `scripts/build-firefox.js`（`firefox-build/` を生成）で Firefox 142 以降に対応する。`src/` は Chrome と共有し、background.js は `importScripts` の有無で読み込みを分ける。manifest・AMO 登録・掲載情報を扱う前に [docs/agents/firefox-amo.md](docs/agents/firefox-amo.md) を読む。`manifest.json`・`manifest.firefox.json`・`package.json` の version とドメイン定義は一致させる（`check-domains` が検証）。`firefox-build/` と `web-ext-artifacts/` は Git 管理しない生成物。
+
 ## 設計の正本
 
 コンポーネントの責務、データフロー、不変条件、採用済み設計判断は [DESIGN.md](DESIGN.md) を参照する。実装の責務や境界を変更したときは、同じ変更で `DESIGN.md` も更新する。
@@ -56,7 +61,7 @@ pwsh -NoProfile -File zip.ps1                      # Windows
 `/vava` スキルで自動化済み。流れは:
 1. `package.json` / `manifest.json` の `version` を `x.y.z` に +0.0.1
 2. README 更新 → `main` にコミット & push
-3. `main` を push してから、同じ commit に軽量タグ `vx.y.z` を付けてそのタグだけを push する（`git push origin vx.y.z`）→ publish.yml が Chrome Web Store へ下書きアップロードする。審査への申請は Dashboard で掲載画像を整えた後の `gh workflow run cws-submit.yml -f version=x.y.z --ref vx.y.z`
+3. `main` を push してから、同じ commit に軽量タグ `vx.y.z` を付けてそのタグだけを push する（`git push origin vx.y.z`）→ publish.yml が Chrome Web Store へ下書きアップロードし、`publish-firefox` job が Firefox AMO へ新 version を提出する（secrets: `AMO_JWT_ISSUER` / `AMO_JWT_SECRET`）。CWS の審査への申請は Dashboard で掲載画像を整えた後の `gh workflow run cws-submit.yml -f version=x.y.z --ref vx.y.z`
 4. 旧方式の `release/*` ブランチは配信に使わない（残っていても publish.yml は起動しない）
 
 ## 共有定義の変更

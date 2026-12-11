@@ -1,6 +1,6 @@
 # SearchClock
 
-Google検索結果を、選んだ期間内に絞り込めるChrome拡張機能です。
+Google検索結果を、選んだ期間内に絞り込めるChrome / Firefox 拡張機能です。
 
 <img width="1280" height="800" alt="01-feature-overview-1280x800" src="https://github.com/user-attachments/assets/91d61064-b575-466a-ad3d-2c2af5024805" />
 
@@ -31,6 +31,10 @@ Google検索結果を、選んだ期間内に絞り込めるChrome拡張機能�
 5. Google検索のツールで期間を変更すると、拡張機能は自動でオフになります
 
 期間未設定、またはGoogle側でプリセットにない期間を選んでいる場合、「期間を維持」は有効にできません。先にパネルで期間を選んでください。すでに維持中の場合は、この状態でもOFFにできます。OFFにしても保存済みの期間設定は変わりません。「オフ」のプリセットを選ぶと、現在ページの期間指定を解除できます。
+
+### Firefox（142 以降）
+
+Firefox でも同じ機能を使えます（Firefox Add-ons からインストール）。Firefox では対応するGoogleドメインへのアクセス権限の許可が必要です。インストール時の確認、または `about:addons` の権限タブで許可を確認してください。Chrome 版と機能の差はありません。
 
 ## 対応するGoogle検索
 

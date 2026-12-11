@@ -3,29 +3,37 @@
   "version": "1.0.16",
   "type": "commonjs",
   "packageManager": "bun@1.4.5",
-  "description": "Chrome extension to fix Google search time period filters",
+  "description": "Chrome / Firefox extension to fix Google search time period filters",
   "scripts": {
     "deps": "bun scripts/Install-Dependencies.mjs",
     "test": "bun test src/shared/presets.test.js src/background/background.test.js src/content/content.test.mjs",
     "check-domains": "bun scripts/check-domains.js",
     "generate-icons": "bun scripts/generate-icons.js",
     "generate-screenshots": "bun webstore/vitrina/vitrina.mjs generate",
-    "build": "bun --bun run check-domains && bun --bun run generate-icons && bun --bun run generate-screenshots"
+    "build": "bun --bun run check-domains && bun --bun run generate-icons && bun --bun run generate-screenshots",
+    "build:firefox": "bun scripts/build-firefox.js",
+    "lint:firefox": "bun --bun run build:firefox && bun --bun run web-ext lint --source-dir=firefox-build"
   },
   "devDependencies": {
     "puppeteer": "^25.19.0",
-    "sharp": "^0.35.5"
+    "sharp": "^0.35.5",
+    "web-ext": "^10.9.0"
   },
   "keywords": [
     "chrome-extension",
     "google-search",
     "time-filter",
-    "search-clock"
+    "search-clock",
+    "firefox-extension"
   ],
   "author": "ゆろち",
   "license": "MIT",
   "trustedDependencies": [
     "sharp",
     "puppeteer"
-  ]
+  ],
+  "overrides": {
+    "css-what": ">=8.1.0",
+    "minimatch": "^11.0.4"
+  }
 }

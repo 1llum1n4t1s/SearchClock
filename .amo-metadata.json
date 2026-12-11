@@ -1,0 +1,10 @@
+{
+  "categories": {
+    "firefox": [
+      "search-tools"
+    ]
+  },
+  "version": {
+    "license": "MIT"
+  }
+}
