@@ -8,103 +8,16 @@ SearchClock は、Google Web 検索の `tbs` クエリパラメータへ期間�
 
 ## 主要コンポーネント
 
-| コンポーネント | 責務と境界 |
-| --- | --- |
-| `manifest.json` | サービスワーカーとコンテンツスクリプトの登録、対応 Google ドメイン、`declarativeNetRequest`・`storage` 権限を定義する。名前・説明は `__MSG_*__` で `_locales` を参照し、`default_locale` は `en`。ローカライザと共有プリセットをコンテンツ本体より先に読み込む。 |
-| `_locales/<locale>/messages.json` | 9言語の UI 文言（パネル、バッジのツールチップ、プリセット名、拡張の名前と説明）。全言語で同じキーを持つ。 |
-| `src/shared/ui-localizer.js` | 表示言語を解決する `Localizer`（`t` / `ready` / `onChange` / `ensureFresh`）。Kagayoi.Support が正本で、全拡張へ同一バイトで逐語コピーする。`l10n.config.json` が配置先・対象 manifest・言語切替 UI なし（`languageSwitcher: false`）を宣言する。 |
-| `src/shared/presets.js` | プリセット、既定設定、有効な qdr 値、表示ラベルの `_locales` キー（`labelKey` / `shortKey`）、`tbs` 解析を一元管理する。ブラウザでは共有グローバル、Bun テストでは条件付き `module.exports` として使う。 |
-| `src/background/background.js` | `chrome.storage.sync` を正規化して読み、維持モード用 DNR 動的ルール、アイコンのバッジ・ツールチップ（多言語）とクリック動作、コンテンツスクリプトからの更新メッセージを管理する。 |
-| `src/content/content.js` | Google 検索結果へ closed Shadow DOM の設定パネルを注入する。URLから表示状態を導出し、プリセット選択、維持モード切替、Google検索ツールとの後勝ち連携を処理する。 |
-| `src/**/*.test.*` | 共有プリセットと `tbs` 解析、サービスワーカーの状態競合、コンテンツUIの再注入を回帰テストで検証する。 |
-| `scripts/` | Google ドメイン定義の同期検査、SVGからの配布用アイコン生成、Chrome 起動用プロファイルのシード（`chrome-profile-seed.mjs`）、CWS 公開（`Publish-Cws.ps1` / `CwsPublisher.cs`）とその HTTP fixture テスト（`Test-PublishCws.ps1`）を持つ。 |
-| `webstore/` | Chrome Web Store 掲載文と掲載画像の設定（`store-assets.json`・固定ページ `fixtures/`）、画像生成キット（`vitrina/`、正本は Kagayoi.Support の逐語コピー）を保持し、実拡張を撮影して9言語の掲載画像を生成する。製品ランタイムには含めない。 |
-| `manifest.firefox.json` | Firefox 142 以降用定義。background を `scripts` 配列で起動し、Gecko ID と `data_collection_permissions: none` を持つ。`scripts/build-firefox.js` が `firefox-build/` を生成し、AMO 提出（`Publish-Amo.*`・`New-FirefoxArchive.ps1`）は [docs/agents/firefox-amo.md](docs/agents/firefox-amo.md) を正本とする。 |
-| `zip.ps1` / `zip.sh` | `manifest.json`、`_locales/`、ランタイム用の `src/`、`icons/` だけを配布ZIPへ格納し、テストは除外する。 |
-| `.github/workflows/publish.yml` | 版タグ `v<x.y.z>` の push を契機に検証・パッケージングし、Chrome Web Storeへ下書きとしてアップロードする（審査へは申請しない）。Actionsはcommit SHAで固定する。 |
-| `.github/workflows/cws-submit.yml` | 手動実行。Dashboardで掲載画像を整えた後、同じcommitのアップロード成功を確認して審査へ申請する。 |
-
-作業コマンド、パッケージングと検証手順は [AGENTS.md](AGENTS.md) を正本とする。アップロードworkflowではテスト・ドメイン同期検査・アイコン生成を通してからZIPを作り、ストア画像は生成しない。タグ `v<manifest.json の version>` とタグ名が一致しない場合は停止する。アップロードと申請を分ける条件は AGENTS.md の「CWS のアップロードと申請の分離」を正本とする。
+`manifest.json`（Chrome）と `manifest.firefox.json`（Firefox 142 以降）、共有スクリプト `src/shared/`（`ui-localizer.js`・`presets.js`）、サービスワーカー `src/background/background.js`（保存設定・DNR・バッジ）、コンテンツスクリプト `src/content/content.js`（パネル）、開発・公開用の `scripts/`・`webstore/`・workflow で構成する。`src/` は Chrome と Firefox で共有する。責務と境界の一覧は [docs/design/components.md](docs/design/components.md)。
 
 ## データフロー
 
-### 起動と維持モード
-
-1. サービスワーカーがインストール時・起動時に `qdr` と `keepSetting` をストレージから読む。
-2. `keepSetting=true` かつ有効な `qdr` がある場合だけ、既存qdrのスキップ、既存tbsへのマージ、tbs新規追加の3段階のDNRルールを登録する。
-3. DNRはGoogle Web検索のmain frameへ検索前に適用され、設定パネルの二重ロードを避ける。
-
-### パネルからの期間変更
-
-1. コンテンツスクリプトは現在URLの `tbs` からqdrだけを抽出し、プリセット外のGoogle標準値も含めてパネルの表示状態を決める。
-2. プリセット選択時は既存tbsのqdr以外のセグメントを維持した遷移先を組み立てる。
-3. 設定更新メッセージをサービスワーカーへ送り、ストレージとルールの直列更新後に遷移する。一時失敗時は一度だけ再送し、応答しない場合もタイムアウト後に一度だけ遷移する。
-4. 一回限りモードではDNRルールを持たず、その遷移URLだけへqdrを直接付与する。次の通常検索には自動適用しない。
-
-維持スイッチを有効にするときは、現在URLのqdrを維持値として保存する。無効にするときはqdrを送らず、保存済みの期間を保持する。スイッチの変更自体では再遷移せず、保存失敗時はチェック状態を戻す。アイコンのバッジは現在タブのURLではなく保存設定を表し、維持中の期間を短縮ラベルで表示する。一回限りモードでは灰色の `·` を表示する。
-
-### 表示言語の解決
-
-1. サービスワーカーとコンテンツスクリプトは `ui-localizer.js` を先頭で読み込み、`Localizer.ready` を待ってから文言を引く。コンテンツ UI は保存済みの言語が読み込まれる前に作らない（標準言語での一瞬の表示を避ける）。
-2. 言語は `chrome.storage.local`（`uiLanguage` / `uiMessages` / `uiMessagesVersion`、端末内のみで同期しない）の選択を優先し、未選択ならブラウザ標準の `chrome.i18n` に従う。キーが無い場合は呼び出し側が渡す英語の既定文言へ戻る。この拡張は言語選択 UI を持たないため、通常はブラウザの UI 言語で決まる。
-3. インストール・更新時に `ensureFresh()` が保存済み辞書の版を確認し、古ければ作り直す。言語が変わるとサービスワーカーはバッジのツールチップだけを引き直す。コンテンツスクリプトは storage を書き換えず読むだけにする。
-
-### Google検索ツールとの後勝ち連携
-
-1. コンテンツスクリプトは検索語と検索タイプ（`q` / `tbm` / `udm`）が同じリンクに限り、リンク先と現在URLのqdrセグメントを比較する。
-2. Google側で期間が変わる場合は `qdr=''` と `keepSetting=false` をサービスワーカーへ送り、拡張機能の維持状態を解除してからGoogle側のリンクへ遷移する。
-3. 修飾キー付きクリックでは新しいタブ・ウィンドウで開くブラウザ既定動作を維持し、設定解除だけをサービスワーカーへ送る。
-4. 画像サイズや並び順など、qdr以外のtbs変更は期間変更として扱わない。
+維持モードは DNR が検索前に `tbs` へ qdr を付け、一回限りモードはパネルの遷移URLだけに付ける。Google 検索ツールで期間が変わると維持設定を解除する（後勝ち）。表示言語は共通ローカライザで解決する。詳細は [docs/design/data-flow.md](docs/design/data-flow.md)。
 
 ## 重要な不変条件
 
-- パネルが示す実際の絞り込み状態は、ストレージではなく現在URLのqdrを正本とする。
-- `keepSetting=false` の間はDNR動的ルールを登録しない。
-- 空またはプリセット外のqdrで維持モードを新たに有効化しない。UIと変更ハンドラの両方で防御する。すでに維持中の場合は、この状態でもOFFへ切り替えられる。
-- 保存とDNR適用では `VALID_QDR_VALUES` のqdrだけを受理し、サービスワーカーは送信元拡張機能IDも検証する。URL由来のプリセット外qdrは表示するが維持対象にしない。
-- DNRルールの削除と追加は1回の `updateDynamicRules` で行い、ルールが一時的に空になる期間を作らない。
-- 設定書き込みとDNR更新は同じPromiseキューで直列化し、ストレージへ保存した最新値からルールを構築する。前段の失敗は後続更新を停止させない。
-- DNR適用済みのqdrと維持モードを記録し、同一入力の重複適用を省く。一回限りモードではバッジ更新成功後の期間変更でもDNRとバッジの再適用を省くが、保存設定は更新する。バッジ更新に失敗した場合は、別期間の選択時に再試行する。サービスワーカー再起動時は適用済み状態をリセットし、再適用する。
-- DNRは対応ドメイン、main frame、`/search?` に限定し、既存tbsのqdr以外のセグメントを保持する。未エンコードの `qdr:` と `qdr%3A` の両方を既存qdrとして扱う。
-- 対応ドメインの正本は `background.js` の `GOOGLE_DOMAINS` とし、`manifest.json` の `content_scripts.matches`・`host_permissions` との一致を `bun --bun run check-domains` で検証する。
-- コンテンツUIはclosed Shadow DOMとsystem fontだけを使い、Google側CSSとの干渉と外部フォント通信を避ける。テーマは注入時のbody背景色のRGB平均が128未満ならダークとして判定する。
-- パネルは検索結果の列へ差し込まず、サイドに置く。差し込み先は右カラム `#rhs` の先頭 → `#center_col` の右外への絶対配置 → 画面右下への固定表示の順に選び（Sonoyo 拡張の列 `#sonoyo-col` があるときは同じ座標で重なるため、その列の先頭へ積む）、画面幅1100px未満は固定表示にする。検索結果の位置を一切動かさないことを優先する。
-- 注入先が見つからない場合は最大10秒間DOMを監視する。GoogleのDOM更新で注入先が差し替わった場合は、破棄UIのイベントリスナーと監視を解除して再注入を試みる。画面幅の変化、`#rhs` の後出し、`#sonoyo-col` の出現・消失で差し込み先の種類が変わった場合も同様に作り直す。
-- bfcacheからの復元時は `pageshow` で現在URLとqdrを再評価し、表示とリンクの期間変更判定を更新する。
-- 表示文言は `_locales` の同一キーを9言語すべてに置く。コード側の `Localizer.t` には英語の既定文言を渡し、辞書の欠落で UI が空にならないようにする。`ui-localizer.js` は拡張ごとに改変しない。
-- Chrome を起動するスクリプトとテストは、シード済みの一時プロファイルを必ず使う（理由と手順は [AGENTS.md](AGENTS.md)）。
-- 配布ZIPにテスト、開発用依存、生成スクリプト、ストア素材を含めない。Windowsでは梱包対象を直接ZIPへ書き込み、一時コピーや削除を行わない。
+表示状態は現在URLのqdrを正本とし、維持中だけDNRルールを持ち、保存とDNR更新は直列化して有効なqdrだけを受理する。パネルは検索結果を動かさないサイド配置にする。全項目は [docs/design/invariants.md](docs/design/invariants.md)。
 
 ## 採用済み設計判断
 
-### DNRによる検索前のURL変更
-
-維持モードではコンテンツスクリプトによるロード後の再遷移ではなくDNRを使う。検索結果の二重ロードを避けられる一方、対象Googleドメインの `host_permissions` が必要になるため、対象を明示した一覧へ限定している。
-
-### 一回限りを既定モードにする
-
-既定の `keepSetting=false` は、利用者が期間設定を戻し忘れて検索結果を意図せず狭め続けることを防ぐ。永続適用は明示的に維持スイッチを有効化した場合だけ行う。
-
-### URLとストレージの役割を分ける
-
-URLは現在ページへ実際に適用された条件、ストレージは次回検索へ適用する設定を表す。この分離により、一回限りモードやGoogle検索ツールで変更された状態を正しく表示できる。
-
-### 共有プリセットをビルドなしで再利用する
-
-プリセット定義を通常スクリプトとしてbackground・contentの双方で共有し、条件付きCommonJS exportで単体テストにも再利用する。バンドル工程を不要にできる一方、manifestと `importScripts` の読み込み順を契約として維持する必要がある。
-
-### closed Shadow DOMによるUI分離
-
-Google側のDOM・CSSからパネルを隔離する。外部からのスタイル調整やデバッグは難しくなるため、DOM APIで自己完結したUIを構築し、注入先候補を複数持ってDOM変更への耐性を確保する。
-
-### パネルを検索結果の上ではなくサイドに置く
-
-コンテンツスクリプトは `document_idle` で動くため、パネルは検索結果の描画より遅れて現れる。結果の上へ差し込むと1件目が押し下げられ、クリックしようとした位置にパネルが入って誤操作を招いていた。サイド配置で縦長のコンパクト表示にして、遅れて現れても既存の結果を動かさないようにする。狭い画面の固定表示は検索結果の一部に重なり得るため、1件目に被らない画面右下に置く。
-
-### 共通ローカライザでUI言語を解決する
-
-`chrome.i18n` はブラウザ言語に固定されるが、全拡張で共通のローカライザを使えば、将来の言語選択や、コンテンツスクリプトとサービスワーカーでの同一言語表示を拡張ごとの実装なしに揃えられる。代わりに `ui-localizer.js` は正本からの逐語コピーに限り、この拡張だけの改変はできない。切替 UI は小さなパネルを増やさないため置かない。
-
-### 生成物と製品ランタイムの分離
-
-SharpとPuppeteerはアイコン・ストア画像を再生成する開発依存に限定する。拡張機能の配布物を小さく保ち、ランタイムの権限・通信・依存を増やさない。
+DNRによる検索前変更、一回限りの既定化、URLとストレージの役割分離、ビルドなしの共有プリセット、closed Shadow DOM、サイド配置、共通ローカライザ、生成物とランタイムの分離を採用している。理由とトレードオフは [docs/design/design-decisions.md](docs/design/design-decisions.md)。
