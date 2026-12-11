@@ -15,8 +15,8 @@
     "lint:firefox": "bun --bun run build:firefox && bun --bun run web-ext lint --source-dir=firefox-build"
   },
   "devDependencies": {
-    "puppeteer": "^25.19.0",
-    "sharp": "^0.35.5",
+    "puppeteer": "^26.0.0",
+    "sharp": "^0.35.6",
     "web-ext": "^10.9.0"
   },
   "keywords": [
