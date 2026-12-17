@@ -17,7 +17,6 @@ A panel on the search results page lets you switch the period with one click, ri
 Turn on "Keep period" and the same period is applied automatically to your next searches too.
 
 ■ Features
-
 ・Panel next to the search results
   The period panel appears on the right side of the Google results page (at the bottom right of the screen on narrow windows).
   The results do not shift even if the panel appears late, which helps prevent mis-clicks.
@@ -57,7 +56,6 @@ Turn on "Keep period" and the same period is applied automatically to your next 
   Works on the search results pages of 11 Google domains, including google.com and google.co.jp.
 
 ■ How to use
-
 1. Install the add-on
 2. Search on Google, and the SearchClock panel appears to the right of the results
 3. Choose the period you want (for example: 1 yr) and the results are narrowed to that period
@@ -66,7 +64,6 @@ Turn on "Keep period" and the same period is applied automatically to your next 
 5. If you change the period in Google's search tools, "Keep period" is turned off automatically
 
 ■ Behavior on Firefox (important)
-
 - Access to the supported Google domains is treated as a permission in Firefox. Make sure it is granted at install time, or on the Permissions tab of about:addons. Without it, the panel and the automatic period are not applied.
 - Settings (the period and "Keep period") are saved with Firefox's storage.sync API.
 - Features are the same as the Chrome edition. There is no feature unavailable on Firefox.
@@ -82,3 +79,4 @@ Firefox 142 or later.
 
 ■ Category (AMO)
 search-tools (Search Tools)
+=== END ===

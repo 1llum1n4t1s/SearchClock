@@ -24,11 +24,9 @@ AMO slug: `searchclock`（2026-12-12 に API で初回登録済み、AMO ID 3162
 
 ## 掲載情報の更新
 
-掲載文の正本は `webstore/store-listing.firefox.{ja,en}.txt`。スクリーンショットは AMO Developer Hub から手動アップロードする（`webstore/images/<ロケール>/screenshot-NN.png`）。
+AMO の掲載情報の更新は公開依頼時のみ、Edictora の `amo` で行う（手順は vava Skill の Firefox AMO 節）。対象と正本は `%APPDATA%\Edictora\config.json` の `amoAddons` にある `searchclock` の設定で、公開前に `edictora_amo_diff`（`edictora amo diff --item 'searchclock'`）で差分を確認する。`push` は下書きがなく即公開されうる。
 
-```powershell
-bun "$HOME/.agents/skills/vava/scripts/update-amo-listing.mjs" --slug 'searchclock' --listing 'ja=webstore/store-listing.firefox.ja.txt' --listing 'en-US=webstore/store-listing.firefox.en.txt' --privacy 'ja=docs/privacy-policy.md' --name 'ja=SearchClock' --name 'en-US=SearchClock' --homepage 'https://github.com/1llum1n4t1s/SearchClock' --support-url 'https://github.com/1llum1n4t1s/SearchClock/issues' --category 'search-tools'
-```
+掲載文の正本は `webstore/store-listing.firefox.{ja,en}.txt`。`■` 見出しと末尾の `=== END ===` は抽出範囲の目印なので形を変えない。スクリーンショットはこの設定の対象外で、AMO Developer Hub から手動でアップロードする。
 
 ## 検証
 
