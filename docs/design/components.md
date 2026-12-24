@@ -13,7 +13,7 @@
 | `webstore/` | Chrome Web Store 掲載文と掲載画像の設定（`store-assets.json`・固定ページ `fixtures/`）、画像生成キット（`vitrina/`、正本は Kagayoi.Support の逐語コピー）を保持し、実拡張を撮影して9言語の掲載画像を生成する。製品ランタイムには含めない。 |
 | `manifest.firefox.json` | Firefox 142 以降用定義。background を `scripts` 配列で起動し、Gecko ID と `data_collection_permissions: none` を持つ。`scripts/build-firefox.js` が `firefox-build/` を生成し、AMO 提出（`Publish-Amo.*`・`New-FirefoxArchive.ps1`）は [docs/agents/firefox-amo.md](../agents/firefox-amo.md) を正本とする。 |
 | `zip.ps1` / `zip.sh` | `manifest.json`、`_locales/`、ランタイム用の `src/`、`icons/` だけを配布ZIPへ格納し、テストは除外する。 |
-| `.github/workflows/publish.yml` | 版タグ `v<x.y.z>` の push を契機に検証・パッケージングし、Chrome Web Storeへ下書きとしてアップロードする（審査へは申請しない）。Actionsはcommit SHAで固定する。 |
+| `.github/workflows/publish.yml` | 版タグ `v<x.y.z>` の push を契機に検証・パッケージングし、Chrome Web Storeへ下書きとしてアップロードする（審査へは申請しない）。別 job の `publish-firefox` は Chrome 側の job が失敗しても走るため、独自にテストとドメイン同期検査を通してから AMO へ提出する。Actionsはcommit SHAで固定する。 |
 | `.github/workflows/cws-submit.yml` | 手動実行。Dashboardで掲載画像を整えた後、同じcommitのアップロード成功を確認して審査へ申請する。 |
 
 作業コマンド、パッケージングと検証手順は [AGENTS.md](../../AGENTS.md) を正本とする。アップロードworkflowではテスト・ドメイン同期検査・アイコン生成を通してからZIPを作り、ストア画像は生成しない。タグ `v<manifest.json の version>` とタグ名が一致しない場合は停止する。アップロードと申請を分ける条件は [docs/agents/cws-publishing.md](../agents/cws-publishing.md) を正本とする。
