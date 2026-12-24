@@ -45,11 +45,8 @@ const DEFAULT_SETTINGS = {
 const TBS_PARAM_KEY = 'tbs';
 const QDR_PREFIX = 'qdr:';
 
-// テーマアクセントカラー（ライト用）。
-// 参照箇所:
-//   - background.js の BADGE_BG（拡張アイコンのバッジ背景）
-//   - content.js の THEME_LIGHT --accent（注入パネルのアクセント）
-// 値変更時に 2 箇所がズレないよう、ここを唯一の真実の源とする。
+// 拡張アイコンのバッジ背景（background.js の BADGE_BG）。
+// 注入パネルのアクセントはテーマごとの値を content.js の THEME_LIGHT / THEME_DARK で別に持つ。
 const ACCENT_COLOR = '#2F5D8A';
 
 // tbs パラメータから qdr セグメントを抽出。Google の tbs は複合形式
@@ -98,17 +95,6 @@ function isSameSearchContext(currentUrl, nextUrl) {
   );
 }
 
-// qdr → 2 桁ゼロパディング済みインデックス文字列（"00"〜"10"）を O(1) で返す
-const QDR_INDEX_LABELS = Object.fromEntries(
-  PRESETS.map((p, i) => [p.value, String(i).padStart(2, '0')]),
-);
-
-// qdr の PRESETS 内インデックスを 2 桁ゼロパディング文字列で返す（"01", "00", "—"）
-// 現在パネルは使っていない（テスト対象の純粋関数として残す）
-function refPresetIndex(qdr) {
-  return QDR_INDEX_LABELS[qdr || ''] ?? '—';
-}
-
 // Node.js テスト環境用の export。
 // ブラウザ (拡張機能) では `module` が undefined なので無視される。
 // content.js / background.js は importScripts や content_scripts の連結で読み込むためここに依存しない。
@@ -122,13 +108,10 @@ if (typeof module !== 'undefined' && module.exports) {
     TBS_PARAM_KEY,
     QDR_PREFIX,
     ACCENT_COLOR,
-    QDR_SEGMENT_RE,
-    QDR_INDEX_LABELS,
     extractQdrFromTbs,
     nonPeriodSegments,
     extractCustomRange,
     periodKey,
     isSameSearchContext,
-    refPresetIndex,
   };
 }
