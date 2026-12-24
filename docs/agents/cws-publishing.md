@@ -3,7 +3,7 @@
 ## リリースフロー
 
 `/vava` スキルで自動化済み。流れは:
-1. `package.json` / `manifest.json` の `version` を `x.y.z` に +0.0.1
+1. `package.json` / `manifest.json` / `manifest.firefox.json` の `version` を `x.y.z` に +0.0.1
 2. README 更新 → `main` にコミット & push
 3. `main` を push してから、同じ commit に軽量タグ `vx.y.z` を付けてそのタグだけを push する（`git push origin vx.y.z`）→ publish.yml が Chrome Web Store へ下書きアップロードし、`publish-firefox` job が Firefox AMO へ新 version を提出する（secrets: `AMO_JWT_ISSUER` / `AMO_JWT_SECRET`）。CWS の審査への申請は Dashboard で掲載画像を整えた後の `gh workflow run cws-submit.yml -f version=x.y.z --ref vx.y.z`
 4. 旧方式の `release/*` ブランチは配信に使わない（残っていても publish.yml は起動しない）
