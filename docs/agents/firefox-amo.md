@@ -8,7 +8,7 @@
 - `browser_specific_settings.gecko.strict_min_version` は **`142.0`**。`data_collection_permissions` が Firefox 142+ 導入のため、両者を 142 で揃える。
 - `data_collection_permissions.required` は `["none"]`。設定値（期間・維持モード）をブラウザ内の storage に保存するだけで、外部送信・収集をしない。
 - gecko id は本拡張専用の UUID `{8990b5d4-a28a-4012-89d7-f2d928f3a8b3}`（他拡張と共有しない）。
-- `content_scripts.matches` / `host_permissions` は `manifest.json` と同一に保つ（Google ドメインの同期は `check-domains` が `manifest.json` と `background.js` を検証する。`manifest.firefox.json` も同じ内容に更新すること）。
+- `content_scripts.matches` / `host_permissions` は `manifest.json` と同一に保つ（`check-domains` が `background.js` の `GOOGLE_DOMAINS` と両 manifest の一致を検証する）。
 - version は `manifest.json` と `package.json` に一致させる（CI がタグ名と照合）。
 
 ## Firefox での差
@@ -31,8 +31,7 @@ AMO の掲載情報の更新は公開依頼時のみ、Edictora の `amo` で行
 ## 検証
 
 ```powershell
-New-Item -ItemType Directory -Force firefox-build; Copy-Item manifest.firefox.json firefox-build/manifest.json; Copy-Item -Recurse -Force _locales,icons,src firefox-build/
-bun --bun run web-ext lint --source-dir=firefox-build
+bun --bun run lint:firefox   # scripts/build-firefox.js で firefox-build/ を作り、web-ext lint にかける
 ```
 
 `firefox-build/` と `web-ext-artifacts/` は Git 管理しない生成物。`*.test.*` は配布物に含めない。

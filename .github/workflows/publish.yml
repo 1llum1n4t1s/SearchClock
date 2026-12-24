@@ -82,8 +82,8 @@ jobs:
         # 失敗したら以降のパッケージング・アップロードを実行しない。
         run: bun --bun run test
 
-      - name: Google ドメインリストの 3 箇所同期チェック
-        # manifest.json (matches / host_permissions) と background.js (GOOGLE_DOMAINS) のズレを検知。
+      - name: Google ドメインリストの同期チェック
+        # manifest.json / manifest.firefox.json (matches / host_permissions) と background.js (GOOGLE_DOMAINS) のズレを検知。
         # 片側欠落は部分機能不全 (DNR は動くが content script 未注入 等) を生む。
         run: bun scripts/check-domains.js
 
@@ -153,7 +153,7 @@ jobs:
     # cancelled() のときだけ skip。
     if: ${{ success() || failure() }}
     env:
-      # CI では generate-icons（sharp）しか実行しないので puppeteer の Chromium DL は不要
+      # テストは runner 組み込みの Chrome を使うため、puppeteer の Chrome の取得は不要
       PUPPETEER_SKIP_DOWNLOAD: '1'
     steps:
       - name: Checkout release commit with native git
@@ -206,6 +206,12 @@ jobs:
             echo "::error::version 不一致 firefox=$fv chrome=$cv package=$pv"
             exit 1
           fi
+
+      - name: 回帰テストとドメインリストの同期チェック
+        # この job は Chrome 側の job が失敗しても走るため、公開前ゲートをここでも通す。
+        run: |
+          bun --bun run test
+          bun scripts/check-domains.js
 
       - name: アイコン生成
         run: bun scripts/generate-icons.js

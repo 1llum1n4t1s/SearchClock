@@ -1,7 +1,7 @@
-// Google ドメインリストが 3 箇所で同期しているか検証する。
-//   1. manifest.json の content_scripts[0].matches
-//   2. manifest.json の host_permissions
-//   3. src/background/background.js の GOOGLE_DOMAINS 配列
+// Google ドメインリストが 5 箇所で同期しているか検証する。
+//   1-2. manifest.json の content_scripts[0].matches と host_permissions
+//   3-4. manifest.firefox.json の content_scripts[0].matches と host_permissions
+//   5.   src/background/background.js の GOOGLE_DOMAINS 配列
 //
 // 片側欠落は無音の部分機能不全（DNR は動くが content script が注入されない／その逆）を生むため、
 // bun --bun run build に組み込んで CI とローカルビルドで自動チェックする。
@@ -14,20 +14,21 @@ const MANIFEST_PATH = path.join(ROOT, 'manifest.json');
 const BACKGROUND_PATH = path.join(ROOT, 'src/background/background.js');
 
 function stripPattern(pattern) {
+  // 解釈できないパターンは、差分として見えるようにそのまま返す
   // `*://www.google.com/search*` → `www.google.com`
   // `*://www.google.com/*`       → `www.google.com`
   const m = pattern.match(/^\*:\/\/([^/]+)\//);
-  return m ? m[1] : null;
+  return m ? m[1] : pattern;
 }
 
-function extractFromManifest(manifestJson, key) {
+function extractFromManifest(name, manifestJson, key) {
   const arr = key === 'matches'
     ? manifestJson.content_scripts?.[0]?.matches
     : manifestJson.host_permissions;
   if (!Array.isArray(arr)) {
-    throw new Error(`manifest.json: ${key} が配列ではありません`);
+    throw new Error(`${name}: ${key} が配列ではありません`);
   }
-  return arr.map(stripPattern).filter(Boolean);
+  return arr.map(stripPattern);
 }
 
 function extractFromBackground(source) {
@@ -48,8 +49,8 @@ function main() {
   const manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8'));
   const background = fs.readFileSync(BACKGROUND_PATH, 'utf8');
 
-  const matches = extractFromManifest(manifest, 'matches');
-  const hostPerms = extractFromManifest(manifest, 'host_permissions');
+  const matches = extractFromManifest('manifest.json', manifest, 'matches');
+  const hostPerms = extractFromManifest('manifest.json', manifest, 'host_permissions');
   const bgDomains = extractFromBackground(background);
 
   // 真実の源は background.js の GOOGLE_DOMAINS とする（コードがコメントで「真実の源」を持つ慣習）
@@ -60,8 +61,8 @@ function main() {
   // Firefox 版 manifest も同じドメインを持つこと
   const firefox = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.firefox.json'), 'utf8'));
   checks.push(
-    diff('manifest.firefox.content_scripts.matches', bgDomains, extractFromManifest(firefox, 'matches')),
-    diff('manifest.firefox.host_permissions', bgDomains, extractFromManifest(firefox, 'host_permissions')),
+    diff('manifest.firefox.content_scripts.matches', bgDomains, extractFromManifest('manifest.firefox.json', firefox, 'matches')),
+    diff('manifest.firefox.host_permissions', bgDomains, extractFromManifest('manifest.firefox.json', firefox, 'host_permissions')),
   );
 
   const failed = checks.filter((c) => !c.ok);
@@ -76,7 +77,7 @@ function main() {
   }
 
   if (failed.length) {
-    console.error('\n❌ 同期失敗: manifest.json と background.js のドメインリストを揃えてください。');
+    console.error(`\n❌ 同期失敗: background.js の GOOGLE_DOMAINS と次を揃えてください: ${failed.map((c) => c.label).join(', ')}`);
     process.exit(1);
   }
   console.log('\n🎉 全 5 箇所のドメインリストが一致しています。');
