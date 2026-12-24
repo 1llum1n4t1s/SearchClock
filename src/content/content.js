@@ -104,6 +104,11 @@ let lastMessageId = 0;
 let unsettledMessage = null; // 最後に送り、まだ成否が決まっていない変更
 // 保存待ちの遷移を取り消す。後から選んだ期間を、先の応答やタイムアウトで上書きしないため
 let cancelNavigation = () => {};
+// 差し込み先が変わってパネルを作り直しても引き継ぐ表示。送信の結果は常に今のパネルへ示す
+let saveFailed = false;
+let carriedQdr = null; // 作り直す前に切り替え中だった期間（無ければ null）
+let refreshPanel = () => {}; // 今のパネルで保存値を読み直して表示する
+let showReleaseFailure = () => {}; // 今のパネルに、維持を解除できなかったことを示す
 
 function sendSettingsMessage(msg, retries = 1) {
   // 維持の切り替えが保存される前に期間を選んだら、切り替えも一緒に送る（先の送信は再送しないため）
@@ -357,7 +362,6 @@ function initSearchClock() {
   // DNR ルールを破壊する」問題があったため廃止。background は keepSetting=false の間は
   // ルールを作らないので storage.qdr に残値があっても無害。
   let settings = { ...DEFAULT_SETTINGS };
-  let saveFailed = false;
   let pendingTimer = null; // 期間の切り替え中だけ非 null
   let pendingQdr = '';     // 切り替え先の期間（pendingTimer が非 null の間だけ有効）
 
@@ -373,6 +377,7 @@ function initSearchClock() {
     }
     render();
   };
+  refreshPanel = reloadSettings;
   const endPending = () => {
     clearTimeout(pendingTimer);
     pendingTimer = null;
@@ -380,6 +385,7 @@ function initSearchClock() {
   };
   const beginPending = (qdr) => {
     endPending();
+    carriedQdr = null;
     saveFailed = false;
     render();
     for (const radio of refs.radios) radio.checked = radio.value === qdr;
@@ -393,14 +399,20 @@ function initSearchClock() {
     }, NAV_FALLBACK_MS + PENDING_RESET_MS);
   };
   // 維持を解除できなかったとき。遷移すると外した期間が付け直されるため、ページに留まって示す
-  const showReleaseFailure = () => {
+  showReleaseFailure = () => {
     unsettledMessage = null; // 失敗を示した後の選択へは引き継がない
+    carriedQdr = null;
     endPending();
     saveFailed = true;
-    reloadSettings();
+    refreshPanel();
   };
   // 検索のたびに初期表示が読み上げられないよう、最初の反映が済んでからライブ領域にする
   reloadSettings().then(() => {
+    if (carriedQdr !== null && !cleaned) {
+      const failed = saveFailed; // beginPending は新しい操作として失敗表示を消すため、戻す
+      beginPending(carriedQdr);
+      saveFailed = failed;
+    }
     refs.status.setAttribute('role', 'status');
     refs.note.setAttribute('role', 'status');
   });
@@ -416,7 +428,7 @@ function initSearchClock() {
         return;
       }
       // 「オフ」は維持も解除する。維持だけ残すと、期間が無いのに「維持中」と表示される
-      sendQdrAndNavigate('', dest, true, settings.keepSetting ? showReleaseFailure : undefined);
+      sendQdrAndNavigate('', dest, true, settings.keepSetting ? () => showReleaseFailure() : undefined);
     });
   }
 
@@ -468,7 +480,7 @@ function initSearchClock() {
       console.warn('[SearchClock] keepSetting 保存失敗:', err?.message ?? err);
       // 保存だけ成功してルール適用に失敗した場合もあるため、保存値を読み直して表示へ反映する
       saveFailed = true;
-      await reloadSettings();
+      await refreshPanel();
     }
   });
 
@@ -535,7 +547,7 @@ function initSearchClock() {
       // 残り、次の検索フォーム実行で絞り込まれない偽の維持表示になる。
       // 期間なしへのリンクで維持を解除できないときは、期間が付け直されるため「オフ」と同じ扱いにする。
       const releaseOnly = linkPeriodKey === null && settings.keepSetting;
-      sendQdrAndNavigate('', linkUrl.href, true, releaseOnly ? showReleaseFailure : undefined);
+      sendQdrAndNavigate('', linkUrl.href, true, releaseOnly ? () => showReleaseFailure() : undefined);
     } catch (err) {
       console.warn('[SearchClock] リンク処理エラー:', err instanceof Error ? err.message : err);
     }
@@ -554,6 +566,7 @@ function initSearchClock() {
     customRange = urlCustomRange(cachedCurrentUrl);
     currentPeriodKey = periodKey(cachedCurrentUrl.searchParams.get(TBS_PARAM_KEY));
     endPending();
+    carriedQdr = null;
     saveFailed = false;
     render();
     reloadSettings();
@@ -591,6 +604,7 @@ function initSearchClock() {
   let resizeTimer = null;
   const teardown = () => {
     cleaned = true;
+    if (pendingTimer !== null) carriedQdr = pendingQdr;
     chrome.storage.onChanged.removeListener(storageListener);
     document.removeEventListener('click', clickHandler, true);
     window.removeEventListener('pageshow', pageshowHandler);
@@ -600,7 +614,7 @@ function initSearchClock() {
     observer.disconnect();
   };
   // 画面幅の変化や #rhs の後出しで最適な差し込み先が変わったら作り直す。
-  // 表示状態は URL と storage が正本なので、作り直しても失われる状態は無い。
+  // 表示状態は URL と storage が正本。それ以外の失敗表示（saveFailed）と切り替え中の期間（carriedQdr）は引き継ぐ。
   const remountIfSlotChanged = () => {
     if (findSlot().mode === slot.mode) return;
     teardown();
@@ -617,6 +631,11 @@ function initSearchClock() {
     if (cleaned) return;
     if (!root.isConnected) {
       teardown();
+      // 検索結果ごと差し替わったら、前の表示は引き継がない（Sonoyo の列だけが消えた場合は引き継ぐ）
+      if (!injectionTarget.isConnected) {
+        saveFailed = false;
+        carriedQdr = null;
+      }
       waitForInjectionTarget();
       return;
     }

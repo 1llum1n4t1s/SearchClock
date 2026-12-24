@@ -170,8 +170,8 @@ async function updateRules(qdr, keepSetting) {
 let lastBadgeState = null;
 
 // バッジ + ツールチップを更新
-//   keepSetting=ON + qdr あり: 紫背景で qdr ラベル（"1y" 等）を表示
-//   keepSetting=ON + qdr なし: 紫背景で "·"（モード可視化）
+//   keepSetting=ON + qdr あり: 青背景（ACCENT_COLOR）で qdr ラベル（"1y" 等）を表示
+//   keepSetting=ON + qdr なし: 青背景で "·"（モード可視化）
 //   keepSetting=OFF: 灰背景で "·"（once モードを示す控えめインジケータ）
 async function refreshBadge(qdr, keepSetting) {
   lastBadgeState = { qdr, keepSetting };
@@ -215,8 +215,16 @@ async function readSettings() {
 
 // 初期化（インストール/更新/ブラウザ起動の共通処理）
 // readSettings はキュー内で実行されるのでここでは呼ばない（race 回避）
-function initRules() {
-  return enqueueUpdateRules();
+// 起動・更新時の失敗は storage が変わらず onChanged による再試行が来ないため、ここで一度だけやり直す
+async function initRules(settingsUpdates) {
+  try {
+    await enqueueUpdateRules(settingsUpdates);
+  } catch (err) {
+    console.warn('[SearchClock] 初期化のルール更新エラー（再試行します）:', err?.message ?? err);
+    await enqueueUpdateRules(settingsUpdates).catch((retryErr) => {
+      console.warn('[SearchClock] 初期化のルール更新エラー:', retryErr?.message ?? retryErr);
+    });
+  }
 }
 
 // 旧版は「オフ」を選んでも維持を残したため、期間が無いのに維持中の保存値があれば解除する
@@ -233,11 +241,11 @@ async function initOnInstalled() {
   } catch (err) {
     console.warn('[SearchClock] 言語辞書の更新失敗:', err?.message ?? err);
   }
-  return enqueueUpdateRules(releaseEmptyKeep);
+  return initRules(releaseEmptyKeep);
 }
 
 chrome.runtime.onInstalled.addListener(initOnInstalled);
-chrome.runtime.onStartup.addListener(initRules);
+chrome.runtime.onStartup.addListener(() => initRules());
 
 // 言語が変わったらツールチップを引き直す
 Localizer.onChange(() => {

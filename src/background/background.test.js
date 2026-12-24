@@ -84,12 +84,12 @@ function createHarness({ failDynamicUpdates = 0, setDelay = () => 0 } = {}) {
   vm.runInContext(PRESETS_SOURCE, context, { filename: 'presets.js' });
   vm.runInContext(BACKGROUND_SOURCE, context, { filename: 'background.js' });
 
-  const send = (msg) => new Promise((resolve) => {
-    const handled = listeners.message(msg, { id: chrome.runtime.id }, resolve);
-    assert.equal(handled, true);
+  const send = (msg, sender = { id: chrome.runtime.id }) => new Promise((resolve) => {
+    const handled = listeners.message(msg, sender, resolve);
+    if (handled === undefined) resolve('ignored');
   });
 
-  return { storage, appliedUpdates, send, install: () => listeners.installed() };
+  return { storage, appliedUpdates, send, install: () => listeners.installed(), startup: () => listeners.startup() };
 }
 
 function lastAppliedQdr(appliedUpdates) {
@@ -164,4 +164,54 @@ test('DNR 更新失敗は done:false を返し、保存済み設定から再試�
   assert.equal(response.error, 'settings update failed');
   assert.equal(harness.storage.qdr, 'y3');
   assert.equal(lastAppliedQdr(harness.appliedUpdates), 'y3');
+});
+
+test('起動時・更新時の DNR 更新失敗は、設定が変わらなくても一度だけやり直す', async () => {
+  for (const event of ['startup', 'install']) {
+    const harness = createHarness({ failDynamicUpdates: 1 });
+    harness.storage.qdr = 'w';
+    await harness[event]();
+    assert.equal(lastAppliedQdr(harness.appliedUpdates), 'w', event);
+
+    const broken = createHarness({ failDynamicUpdates: 2 });
+    broken.storage.qdr = 'w';
+    await broken[event]();
+    assert.equal(broken.appliedUpdates.length, 0, event);
+  }
+});
+
+test('他の拡張からの送信と、対応外の値は保存しない', async () => {
+  const harness = createHarness();
+  const before = { ...harness.storage };
+  assert.equal(await harness.send({ type: 'updateQdr', qdr: 'd' }, { id: 'other' }), 'ignored');
+  assert.equal(await harness.send({ type: 'unknown', qdr: 'd' }), 'ignored');
+  assert.equal((await harness.send({ type: 'updateQdr', qdr: 'h2' })).done, false);
+  assert.equal((await harness.send({ type: 'updateKeepSetting', qdr: 'd', keepSetting: 'false' })).done, false);
+  assert.deepEqual(harness.storage, before);
+  assert.equal(harness.appliedUpdates.length, 0);
+});
+
+test('一回限りモードではルールを登録しない', async () => {
+  const harness = createHarness();
+  await harness.send({ type: 'updateKeepSetting', qdr: 'w', keepSetting: false });
+  assert.equal(harness.appliedUpdates.at(-1).addRules.length, 0);
+});
+
+test('維持中の期間は /search だけに付け、既存の tbs は残す', async () => {
+  const harness = createHarness();
+  await harness.send({ type: 'updateQdr', qdr: 'w' });
+  const rule = (id) => harness.appliedUpdates.at(-1).addRules.find((r) => r.id === id);
+  const merge = rule(3);
+  const merged = (url) => url.replace(
+    new RegExp(merge.condition.regexFilter),
+    merge.action.redirect.regexSubstitution.replace(/\\(\d)/g, '$$$1'),
+  );
+  assert.equal(merged('https://www.google.com/search?q=a&tbs=isz:l&hl=ja'), 'https://www.google.com/search?q=a&tbs=qdr:w,isz:l&hl=ja');
+  assert.equal(merged('https://www.google.com/search?tbs=isz:l'), 'https://www.google.com/search?tbs=qdr:w,isz:l');
+  assert.equal(merged('https://www.google.com/maps?tbs=lrf:1'), 'https://www.google.com/maps?tbs=lrf:1');
+
+  const adds = (url) => new RegExp(rule(1).condition.regexFilter).test(url);
+  assert.equal(adds('https://www.google.com/search?q=a'), true);
+  assert.equal(adds('https://www.google.com/maps/search/a?hl=ja'), false);
+  assert.equal(adds('https://www.google.com/travel/flights/search?q=a'), false);
 });

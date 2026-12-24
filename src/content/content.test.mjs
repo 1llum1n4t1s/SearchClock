@@ -67,7 +67,7 @@ test('維持変更・未知qdr・修飾クリック・再注入の契約を保�
       },
     });
     const attachShadow = Element.prototype.attachShadow;
-      Element.prototype.attachShadow = function attachOpenShadow(init) {
+    Element.prototype.attachShadow = function attachOpenShadow(init) {
       return attachShadow.call(this, { ...init, mode: 'open' });
     };
   }, EN_MESSAGES);
@@ -333,6 +333,33 @@ test('維持変更・未知qdr・修飾クリック・再注入の契約を保�
     note: EN_MESSAGES.noteSaveFailed.message,
   });
 
+  // 差し込み先が変わってパネルを作り直しても、失敗の表示を残す
+  const viewport = page.viewport();
+  const otherViewport = { ...viewport, width: 1400 };
+  assert.ok(viewport.width < 1100);
+  const markPanel = () => page.evaluate(() => { window.__oldPanel = document.getElementById('searchclock-root'); });
+  const waitForNewPanel = (parent) => page.waitForFunction((selector) => {
+    const root = document.querySelector(selector + ' > #searchclock-root');
+    return root && root !== window.__oldPanel;
+  }, { polling: 50, timeout: 5000 }, parent);
+  const addSonoyo = () => page.evaluate(() => {
+    document.getElementById('rcnt').appendChild(Object.assign(document.createElement('div'), { id: 'sonoyo-col' }));
+  });
+  for (const [parent, change] of [
+    ['#rhs', () => page.setViewport(otherViewport)],
+    ['#sonoyo-col', addSonoyo],
+    // Sonoyo の列は、パネルを載せたまま消える
+    ['#rhs', () => page.evaluate(() => document.getElementById('sonoyo-col').remove())],
+    ['body', () => page.setViewport(viewport)],
+  ]) {
+    await markPanel();
+    await change();
+    await waitForNewPanel(parent);
+    await page.waitForFunction((text) => (
+      document.getElementById('searchclock-root').shadowRoot.getElementById('sc-note').textContent === text
+    ), { polling: 50, timeout: 5000 }, EN_MESSAGES.noteSaveFailed.message);
+  }
+
   // 時間切れの後に保存できたら、失敗の表示を消す
   assert.deepEqual(await page.evaluate(() => {
     for (const listener of window.__storageListeners) listener({ qdr: { newValue: '' }, keepSetting: { newValue: false } }, 'sync');
@@ -368,6 +395,27 @@ test('維持変更・未知qdr・修飾クリック・再注入の契約を保�
     document.getElementById('searchclock-root').shadowRoot.getElementById('sc-keep-input').click();
     return window.__settingsMessages;
   }), [{ type: 'updateQdr', qdr: 'w' }, { type: 'updateKeepSetting', keepSetting: true, qdr: 'w' }]);
+
+  // 切り替え中に画面幅が変わってパネルを作り直しても、切り替え中の表示と、その後の失敗を示す
+  await showState('?q=test&tbs=qdr:m', { qdr: 'm', keepSetting: true });
+  await holdMessages();
+  await pick('');
+  await markPanel();
+  await page.setViewport(otherViewport);
+  await waitForNewPanel('#rhs');
+  await page.waitForFunction(() => (
+    document.getElementById('searchclock-root').shadowRoot.getElementById('sc-status').textContent === 'Switching to: No period set…'
+  ), { timeout: 2000 });
+  await page.evaluate(() => {
+    chrome.runtime.sendMessage = (msg, callback) => callback({ done: false, error: 'failure' });
+    window.__replies[0]({ done: false, error: 'failure' });
+  });
+  await page.waitForFunction((text) => (
+    document.getElementById('searchclock-root').shadowRoot.getElementById('sc-note').textContent === text
+  ), { timeout: 5000 }, EN_MESSAGES.noteSaveFailed.message);
+  await markPanel();
+  await page.setViewport(viewport);
+  await waitForNewPanel('body');
 
   // 続けて選び直したら、先の選択の失敗は再送も表示もしない
   await showState('?q=test&tbs=qdr:m', { qdr: 'm', keepSetting: true });
