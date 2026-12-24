@@ -159,7 +159,9 @@ export class CaptureSession {
   }
 
   async init() {
-    this.extensionId = await this.browser.installExtension(this.cfg.extensionDir);
+    // puppeteer 26 以降は Extension オブジェクト、それより前は ID の文字列を返す
+    const installed = await this.browser.installExtension(this.cfg.extensionDir);
+    this.extensionId = typeof installed === "string" ? installed : installed.id;
     if (this.hasServiceWorker) await this.getWorker();
     const stepsFile = path.join(this.cfg.repoRoot, "webstore", "store-assets.steps.mjs");
     if (fs.existsSync(stepsFile)) this.steps = (await import(pathToUrl(stepsFile))).default ?? {};
