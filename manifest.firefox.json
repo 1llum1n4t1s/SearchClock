@@ -3,7 +3,7 @@
   "default_locale": "en",
   "name": "__MSG_appName__",
   "description": "__MSG_appDescription__",
-  "version": "1.0.16",
+  "version": "1.0.17",
   "browser_specific_settings": {
     "gecko": {
       "id": "{8990b5d4-a28a-4012-89d7-f2d928f3a8b3}",
