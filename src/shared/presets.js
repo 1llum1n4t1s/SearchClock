@@ -3,7 +3,7 @@
 // 追加・変更はこのファイルだけ触ればよい
 
 // labelKey / shortKey は _locales の表示専用キー（検索・照合には使わない）。
-// en は chip の副表記とバッジ文字に使うコード（翻訳しない）。
+// en はバッジ文字に使うコード（翻訳しない）。
 const PRESETS = [
   { labelKey: 'presetOffLabel', shortKey: 'presetOffShort', en: 'off', value: '' },
   { labelKey: 'presetH3Label', shortKey: 'presetH3Short', en: '3h', value: 'h3' },
@@ -25,7 +25,7 @@ const QDR_LABEL_KEYS = {
   h: 'presetH1Label',
 };
 
-// qdr値 → 英語短縮ラベル（mono サブテキスト用、'' も含む）
+// qdr値 → 英語短縮ラベル（バッジ用、'' も含む）
 const QDR_EN_LABELS = Object.fromEntries(
   PRESETS.map(p => [p.value, p.en])
 );
@@ -59,6 +59,34 @@ function extractQdrFromTbs(tbs) {
   if (!tbs) return null;
   const m = tbs.match(QDR_SEGMENT_RE);
   return m ? m[1] : null;
+}
+
+// 期間を表す tbs セグメント。qdr（直近の期間）と、Google の「期間を指定」が使う cdr / cd_min / cd_max。
+const PERIOD_SEGMENT_RE = /^(?:qdr|cdr|cd_min|cd_max):/;
+
+// tbs から期間以外（画像サイズ isz・並び順 sbd など）のセグメントだけを返す
+function nonPeriodSegments(tbs) {
+  return tbs ? tbs.split(',').filter((s) => s && !PERIOD_SEGMENT_RE.test(s)) : [];
+}
+
+// Google の「期間を指定」（cdr:1）の開始日・終了日を返す。片方だけの指定では空文字が入る。
+// 日付の書式は Google の表示言語で変わるため、解釈せず文字列のまま扱う。
+function extractCustomRange(tbs) {
+  if (!tbs) return null;
+  const segments = new Map(tbs.split(',').map((s) => {
+    const colon = s.indexOf(':');
+    return [s.slice(0, colon), s.slice(colon + 1)];
+  }));
+  if (segments.get('cdr') !== '1') return null;
+  return { min: segments.get('cd_min') ?? '', max: segments.get('cd_max') ?? '' };
+}
+
+// 期間が変わったかを比べるためのキー。期間指定が無ければ null
+function periodKey(tbs) {
+  const qdr = extractQdrFromTbs(tbs);
+  if (qdr) return `qdr:${qdr}`;
+  const range = extractCustomRange(tbs);
+  return range ? `cdr:${range.min}-${range.max}` : null;
 }
 
 // Google 検索ツールの期間変更か、別の検索・検索タイプへの移動かを区別する。
@@ -97,6 +125,9 @@ if (typeof module !== 'undefined' && module.exports) {
     QDR_SEGMENT_RE,
     QDR_INDEX_LABELS,
     extractQdrFromTbs,
+    nonPeriodSegments,
+    extractCustomRange,
+    periodKey,
     isSameSearchContext,
     refPresetIndex,
   };

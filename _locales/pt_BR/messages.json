@@ -86,6 +86,51 @@
       }
     }
   },
+  "statusCustomPeriod": {
+    "message": "Período personalizado"
+  },
+  "statusCustomRange": {
+    "message": "Período personalizado: $RANGE$",
+    "placeholders": {
+      "RANGE": {
+        "content": "$1",
+        "example": "1/1/2020 – 12/31/2020"
+      }
+    }
+  },
+  "statusSwitching": {
+    "message": "Mudando para: $PERIOD$…",
+    "placeholders": {
+      "PERIOD": {
+        "content": "$1",
+        "example": "Within 1 year"
+      }
+    }
+  },
+  "noteNextSearch": {
+    "message": "Próxima pesquisa: $PERIOD$",
+    "placeholders": {
+      "PERIOD": {
+        "content": "$1",
+        "example": "Within 1 year"
+      }
+    }
+  },
+  "noteChoosePeriod": {
+    "message": "Escolha um período para mantê-lo"
+  },
+  "noteSaveFailed": {
+    "message": "Não foi possível salvar. Tente novamente."
+  },
+  "periodGroupLabel": {
+    "message": "Período de pesquisa"
+  },
+  "collapsePanel": {
+    "message": "Recolher painel"
+  },
+  "expandPanel": {
+    "message": "Abrir o painel do SearchClock"
+  },
   "modeChipKeep": {
     "message": "Mantido"
   },

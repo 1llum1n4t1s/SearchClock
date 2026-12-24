@@ -30,6 +30,7 @@ test('維持変更・未知qdr・修飾クリック・再注入の契約を保�
   await page.evaluate((enMessages) => {
     window.__settingsMessages = [];
     const storageListeners = new Set();
+    window.__storageListeners = storageListeners;
     const chromeApi = window.chrome ?? {};
     if (!window.chrome) {
       Object.defineProperty(window, 'chrome', { value: chromeApi });
@@ -40,11 +41,12 @@ test('維持変更・未知qdr・修飾クリック・再注入の契約を保�
         getMessage: (key, subs) => {
           const entry = enMessages[key];
           if (!entry) return '';
-          return entry.message.replace(/$[A-Z]+$/g, [].concat(subs ?? '')[0] ?? '');
+          return entry.message.replace(/\$[A-Z]+\$/g, [].concat(subs ?? '')[0] ?? '');
         },
         getUILanguage: () => 'en',
       },
       runtime: {
+        id: 'test',
         getManifest: () => ({ version: 'test' }),
         lastError: undefined,
         sendMessage: (msg, callback) => {
@@ -125,14 +127,12 @@ test('維持変更・未知qdr・修飾クリック・再注入の契約を保�
     const shadow = document.getElementById('searchclock-root').shadowRoot;
     return {
       status: shadow.getElementById('sc-status').textContent,
-      tbs: shadow.getElementById('sc-tbs').textContent,
       active: shadow.getElementById('sc-panel').classList.contains('is-active'),
       keepDisabled: shadow.getElementById('sc-keep-input').disabled,
     };
   });
   assert.deepEqual(unknownQdrState, {
     status: 'Within 1 hour',
-    tbs: 'qdr:h',
     active: true,
     keepDisabled: true,
   });
@@ -253,4 +253,203 @@ test('維持変更・未知qdr・修飾クリック・再注入の契約を保�
       return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
     })(),
   })), { count: 1, position: 'fixed', firstIsTop: 'first-result', coversFirst: false });
+
+  // 固定表示のパネルは小さなボタンへ畳めて、フォーカスも移る
+  const collapsed = await page.evaluate(() => {
+    const shadow = document.getElementById('searchclock-root').shadowRoot;
+    const read = () => ({
+      panel: shadow.getElementById('sc-panel').hidden,
+      pill: shadow.getElementById('sc-pill').hidden,
+      focus: shadow.activeElement?.id,
+    });
+    shadow.getElementById('sc-collapse').click();
+    const closed = read();
+    shadow.getElementById('sc-pill').click();
+    return { closed, opened: read() };
+  });
+  assert.deepEqual(collapsed, {
+    closed: { panel: true, pill: false, focus: 'sc-pill' },
+    opened: { panel: false, pill: true, focus: 'sc-collapse' },
+  });
+
+  // 状態を差し替えて読み直させ、パネルの表示を返す
+  const showState = (query, settings) => page.evaluate(async (search, stored) => {
+    chrome.storage.sync.get = (defaults, callback) => callback({ ...defaults, ...stored });
+    history.replaceState(null, '', search);
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const shadow = document.getElementById('searchclock-root').shadowRoot;
+    return {
+      status: shadow.getElementById('sc-status').textContent,
+      checked: [...shadow.querySelectorAll('input[name="qdr"]')].filter((r) => r.checked).map((r) => r.value),
+      note: shadow.getElementById('sc-note').textContent,
+      keep: shadow.getElementById('sc-keep-input').checked,
+      keepDisabled: shadow.getElementById('sc-keep-input').disabled,
+    };
+  }, query, settings);
+  const CUSTOM = '?q=test&tbs=cdr:1,cd_min:1/1/2020,cd_max:12/31/2020,sbd:1&start=20';
+  const once = { qdr: 'y', keepSetting: false };
+
+  // Google の「期間を指定」は期間なしと表示せず、「オフ」も選択済みにしない
+  assert.deepEqual(await showState(CUSTOM, once), {
+    status: 'Custom range: 1/1/2020 – 12/31/2020', checked: [], note: 'Choose a period to keep it', keep: false, keepDisabled: true,
+  });
+  assert.deepEqual(await showState('?q=test', once), {
+    status: 'No period set', checked: [''], note: 'Choose a period to keep it', keep: false, keepDisabled: true,
+  });
+  // 維持中の保存値がページの期間と違うときは、次の検索に効く期間を示す
+  assert.deepEqual(await showState('?q=test&tbs=qdr:y', { qdr: 'm', keepSetting: true }), {
+    status: 'Within 1 year', checked: ['y'], note: 'Next search: Within 1 month', keep: true, keepDisabled: false,
+  });
+  assert.equal((await showState('?q=test&tbs=qdr:m', { qdr: 'm', keepSetting: true })).note, '');
+
+  // 維持の解除を保存できないときは、遷移せずに失敗を示して元の表示へ戻す
+  const offFailure = await page.evaluate(async () => {
+    window.__settingsMessages = [];
+    chrome.runtime.sendMessage = (msg, callback) => {
+      window.__settingsMessages.push(msg);
+      callback({ done: false, error: 'failure' });
+    };
+    const shadow = document.getElementById('searchclock-root').shadowRoot;
+    shadow.querySelector('input[name="qdr"][value=""]').click();
+    const pending = { status: shadow.getElementById('sc-status').textContent, busy: shadow.getElementById('sc-presets').getAttribute('aria-busy') };
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    return {
+      pending,
+      messages: window.__settingsMessages,
+      search: location.search,
+      status: shadow.getElementById('sc-status').textContent,
+      busy: shadow.getElementById('sc-presets').getAttribute('aria-busy'),
+      note: shadow.getElementById('sc-note').textContent,
+    };
+  });
+  const offMessage = { type: 'updateQdr', qdr: '', keepSetting: false };
+  assert.deepEqual(offFailure, {
+    pending: { status: 'Switching to: No period set…', busy: 'true' },
+    messages: [offMessage, offMessage],
+    search: '?q=test&tbs=qdr:m',
+    status: 'Within 1 month',
+    busy: null,
+    note: EN_MESSAGES.noteSaveFailed.message,
+  });
+
+  // 時間切れの後に保存できたら、失敗の表示を消す
+  assert.deepEqual(await page.evaluate(() => {
+    for (const listener of window.__storageListeners) listener({ qdr: { newValue: '' }, keepSetting: { newValue: false } }, 'sync');
+    const shadow = document.getElementById('searchclock-root').shadowRoot;
+    return { note: shadow.getElementById('sc-note').textContent, keep: shadow.getElementById('sc-keep-input').checked };
+  }), { note: '', keep: false });
+
+  // 折りたたみ中のボタンにも、次の検索に効く期間を示す
+  await showState('?q=test&tbs=qdr:y', { qdr: 'm', keepSetting: true });
+  const pillText = () => page.evaluate(() => document.getElementById('searchclock-root').shadowRoot.getElementById('sc-pill').textContent);
+  assert.equal(await pillText(), 'Within 1 year · Next search: Within 1 month');
+  await showState('?q=test&tbs=qdr:m', { qdr: 'm', keepSetting: true });
+  assert.equal(await pillText(), 'Within 1 month · Kept');
+
+  // 応答を保留し、切り替え中の操作を確かめる
+  const holdMessages = () => page.evaluate(() => {
+    window.__settingsMessages = [];
+    window.__replies = [];
+    chrome.runtime.sendMessage = (msg, callback) => {
+      window.__settingsMessages.push(msg);
+      window.__replies.push(callback);
+    };
+  });
+  const pick = (value) => page.evaluate((v) => {
+    document.getElementById('searchclock-root').shadowRoot.querySelector('input[name="qdr"][value="' + v + '"]').click();
+  }, value);
+
+  // 切り替え中に維持を ON にしたら、切り替え先の期間を保存する
+  await showState('?q=test&tbs=qdr:y', once);
+  await holdMessages();
+  await pick('w');
+  assert.deepEqual(await page.evaluate(() => {
+    document.getElementById('searchclock-root').shadowRoot.getElementById('sc-keep-input').click();
+    return window.__settingsMessages;
+  }), [{ type: 'updateQdr', qdr: 'w' }, { type: 'updateKeepSetting', keepSetting: true, qdr: 'w' }]);
+
+  // 続けて選び直したら、先の選択の失敗は再送も表示もしない
+  await showState('?q=test&tbs=qdr:m', { qdr: 'm', keepSetting: true });
+  await holdMessages();
+  await pick('');
+  await pick('w');
+  assert.deepEqual(await page.evaluate(async () => {
+    window.__replies[0]({ done: false, error: 'failure' });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const shadow = document.getElementById('searchclock-root').shadowRoot;
+    return { messages: window.__settingsMessages, status: shadow.getElementById('sc-status').textContent, note: shadow.getElementById('sc-note').textContent, search: location.search };
+  }), {
+    // 保存前だった維持の解除は、後の選択に引き継ぐ
+    messages: [offMessage, { type: 'updateKeepSetting', keepSetting: false, qdr: 'w' }],
+    status: 'Switching to: Within 1 week…',
+    note: '',
+    search: '?q=test&tbs=qdr:m',
+  });
+
+  // 維持スイッチを続けて切り替えたら、先の失敗は表示せず最後の状態にする
+  await showState('?q=test&tbs=qdr:m', { qdr: 'm', keepSetting: false });
+  await holdMessages();
+  assert.deepEqual(await page.evaluate(async () => {
+    const shadow = document.getElementById('searchclock-root').shadowRoot;
+    const keepInput = shadow.getElementById('sc-keep-input');
+    keepInput.click();
+    window.__replies[0]({ done: false, error: 'failure' });
+    keepInput.click();
+    window.__replies[1]({ done: true });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    return { sent: window.__settingsMessages.length, checked: keepInput.checked, note: shadow.getElementById('sc-note').textContent };
+  }), { sent: 2, checked: false, note: '' });
+
+  // Google 側のリンク: 期間（cdr を含む）が変わるときだけ維持を解除する
+  const clickLink = (search, init) => page.evaluate(async (query, eventInit) => {
+    window.__settingsMessages = [];
+    chrome.runtime.sendMessage = (msg, callback) => {
+      window.__settingsMessages.push(msg);
+      callback({ done: false, error: 'failure' });
+    };
+    const stop = (e) => e.preventDefault();
+    document.addEventListener('click', stop);
+    const link = document.createElement('a');
+    link.href = query;
+    document.body.appendChild(link);
+    link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ...eventInit }));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    link.remove();
+    document.removeEventListener('click', stop);
+    return { messages: window.__settingsMessages, search: location.search, note: document.getElementById('searchclock-root').shadowRoot.getElementById('sc-note').textContent };
+  }, search, init);
+  await showState(CUSTOM, { qdr: 'm', keepSetting: true });
+  assert.deepEqual((await clickLink('file:///search?q=test&start=40&tbs=cdr:1,cd_min:1/1/2020,cd_max:12/31/2020,sbd:1', { ctrlKey: true })).messages, []);
+  assert.deepEqual((await clickLink('file:///search?q=test&tbs=qdr:d', { ctrlKey: true })).messages, [offMessage, offMessage]);
+  // 期間なしへ戻すリンクで維持を解除できないときは、遷移せずに失敗を示す
+  assert.deepEqual(await clickLink('file:///search?q=test'), {
+    messages: [offMessage, offMessage], search: CUSTOM, note: EN_MESSAGES.noteSaveFailed.message,
+  });
+
+  // 維持スイッチの保存に失敗したら、保存値の表示へ戻して失敗を示す
+  await showState('?q=test&tbs=qdr:m', { qdr: 'm', keepSetting: false });
+  assert.deepEqual(await page.evaluate(async () => {
+    const shadow = document.getElementById('searchclock-root').shadowRoot;
+    const keepInput = shadow.getElementById('sc-keep-input');
+    keepInput.click();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    return { checked: keepInput.checked, note: shadow.getElementById('sc-note').textContent };
+  }), { checked: false, note: EN_MESSAGES.noteSaveFailed.message });
+
+  // 矢印キーは移動だけで、Enter で確定する。期間指定とページ番号は置き換え、並び順は残す
+  await showState(CUSTOM, once);
+  await page.evaluate(() => {
+    window.__settingsMessages = [];
+    document.getElementById('searchclock-root').shadowRoot.querySelector('input[name="qdr"][value="d3"]').focus();
+  });
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowDown');
+  assert.deepEqual(await page.evaluate(() => {
+    const active = document.getElementById('searchclock-root').shadowRoot.activeElement;
+    return { value: active.value, checked: active.checked, messages: window.__settingsMessages.length };
+  }), { value: 'm', checked: false, messages: 0 });
+  // 保存に失敗しても、選んだ期間での検索は続ける
+  await Promise.all([page.waitForNavigation(), page.keyboard.press('Enter')]);
+  assert.equal(new URL(page.url()).search, '?q=test&tbs=qdr:m,sbd:1');
 });

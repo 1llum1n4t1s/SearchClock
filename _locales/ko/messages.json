@@ -86,6 +86,51 @@
       }
     }
   },
+  "statusCustomPeriod": {
+    "message": "맞춤 기간"
+  },
+  "statusCustomRange": {
+    "message": "맞춤 기간: $RANGE$",
+    "placeholders": {
+      "RANGE": {
+        "content": "$1",
+        "example": "1/1/2020 – 12/31/2020"
+      }
+    }
+  },
+  "statusSwitching": {
+    "message": "전환 중: $PERIOD$…",
+    "placeholders": {
+      "PERIOD": {
+        "content": "$1",
+        "example": "Within 1 year"
+      }
+    }
+  },
+  "noteNextSearch": {
+    "message": "다음 검색: $PERIOD$",
+    "placeholders": {
+      "PERIOD": {
+        "content": "$1",
+        "example": "Within 1 year"
+      }
+    }
+  },
+  "noteChoosePeriod": {
+    "message": "기간을 선택하면 유지할 수 있습니다"
+  },
+  "noteSaveFailed": {
+    "message": "저장하지 못했습니다. 다시 시도해 주세요."
+  },
+  "periodGroupLabel": {
+    "message": "검색 기간"
+  },
+  "collapsePanel": {
+    "message": "패널 접기"
+  },
+  "expandPanel": {
+    "message": "SearchClock 패널 열기"
+  },
   "modeChipKeep": {
     "message": "유지 중"
   },

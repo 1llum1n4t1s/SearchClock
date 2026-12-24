@@ -11,7 +11,7 @@ Se você ativar "Manter período", o mesmo período é aplicado automaticamente 
 
 ・Várias predefinições
   Você pode escolher entre 3 h / 12 h / 1 dia / 3 dias / 1 sem. / 1 mês / 3 meses / 6 meses / 1 ano / 3 anos.
-  Se você escolher "Desativado", o período da página que está sendo exibida é removido.
+  Se você escolher "Desativado", o período da página que está sendo exibida é removido e "Manter período" é desativado.
 
 ・Dois modos de funcionamento (a chave "Manter período")
   Desativado (apenas uma vez, configuração padrão): o período escolhido vale somente para aquela pesquisa, e a extensão não adiciona um período à próxima pesquisa automaticamente.
@@ -25,8 +25,8 @@ Se você ativar "Manter período", o mesmo período é aplicado automaticamente 
 
 ・Integração com as ferramentas de pesquisa do Google (vale a última ação)
   Se você alterar o período nas ferramentas de pesquisa do Google, "Manter período" é desativado automaticamente.
+  Com um período personalizado, ele não é desativado; o painel mostra o período que a próxima pesquisa usará.
   Se você escolher um período no painel, a página muda para esse período. As demais condições, como tamanho da imagem e ordem de classificação, são mantidas.
-  Sempre vale "a última ação realizada".
 
 ・Ícone da extensão
   Ao clicar no ícone, o Google é aberto em uma nova aba.

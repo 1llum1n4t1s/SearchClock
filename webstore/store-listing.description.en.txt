@@ -11,7 +11,7 @@ Turn on "Keep period" and the same period is applied automatically to your next 
 
 ・Plenty of presets
   3 hr / 12 hr / 1 day / 3 days / 1 wk / 1 mo / 3 mo / 6 mo / 1 yr / 3 yr
-  are available. Choose "Off" to clear the period on the page you are viewing.
+  are available. Choose "Off" to clear the period on the page you are viewing. This also turns off "Keep period".
 
 ・Two modes (the "Keep period" switch)
   OFF (once only, default): the chosen period applies to that search only, and the extension does not add a period to your next search automatically.
@@ -25,8 +25,8 @@ Turn on "Keep period" and the same period is applied automatically to your next 
 
 ・Works with Google's search tools (last action wins)
   If you change the period in Google's search tools, "Keep period" is turned off automatically.
+  A custom date range does not turn it off; the panel shows the period your next search will use.
   If you choose a period in the panel, the page switches to that period. Other conditions, such as image size and sort order, are preserved.
-  The most recent action always takes priority.
 
 ・Extension icon
   Click the icon to open Google in a new tab.

@@ -11,7 +11,7 @@ Wenn Sie „Zeitraum beibehalten“ einschalten, wird derselbe Zeitraum automati
 
 ・Viele Voreinstellungen
   Zur Auswahl stehen 3 Std. / 12 Std. / 1 Tag / 3 Tage / 1 Wo. / 1 Mon. / 3 Mon. / 6 Mon. / 1 Jahr / 3 Jahre.
-  Wenn Sie „Aus“ wählen, wird die Zeitraumangabe der angezeigten Seite aufgehoben.
+  Wenn Sie „Aus“ wählen, wird die Zeitraumangabe der angezeigten Seite aufgehoben und „Zeitraum beibehalten“ ausgeschaltet.
 
 ・Zwei Betriebsmodi (der Schalter „Zeitraum beibehalten“)
   AUS (einmalig, Standardeinstellung): Der gewählte Zeitraum gilt nur für diese Suche, und die Erweiterung fügt bei der nächsten Suche nicht automatisch einen Zeitraum hinzu.
@@ -25,8 +25,8 @@ Wenn Sie „Zeitraum beibehalten“ einschalten, wird derselbe Zeitraum automati
 
 ・Zusammenspiel mit den Suchtools von Google (die letzte Aktion gilt)
   Wenn Sie den Zeitraum in den Suchtools von Google ändern, wird „Zeitraum beibehalten“ automatisch ausgeschaltet.
+  Bei einem benutzerdefinierten Zeitraum bleibt es eingeschaltet; das Panel zeigt dann den Zeitraum für die nächste Suche an.
   Wenn Sie im Panel einen Zeitraum wählen, wird zu diesem Zeitraum gewechselt. Andere Bedingungen wie Bildgröße oder Sortierung bleiben erhalten.
-  Immer gilt „die zuletzt ausgeführte Aktion“.
 
 ・Erweiterungssymbol
   Ein Klick auf das Symbol öffnet Google in einem neuen Tab.

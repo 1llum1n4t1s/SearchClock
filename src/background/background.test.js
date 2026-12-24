@@ -75,7 +75,7 @@ function createHarness({ failDynamicUpdates = 0, setDelay = () => 0 } = {}) {
       t: (key, subs) => {
         const entry = EN_MESSAGES[key];
         assert.ok(entry, `en に無いキー: ${key}`);
-        return entry.message.replace(/$[A-Z]+$/g, subs ?? '');
+        return entry.message.replace(/\$[A-Z]+\$/g, subs ?? '');
       },
     },
     queueMicrotask,
@@ -89,7 +89,7 @@ function createHarness({ failDynamicUpdates = 0, setDelay = () => 0 } = {}) {
     assert.equal(handled, true);
   });
 
-  return { storage, appliedUpdates, send };
+  return { storage, appliedUpdates, send, install: () => listeners.installed() };
 }
 
 function lastAppliedQdr(appliedUpdates) {
@@ -126,6 +126,33 @@ test('維持モード変更も同じキューで qdr と keepSetting を保存�
   assert.equal(response.done, true);
   assert.deepEqual(harness.storage, { qdr: 'm3', keepSetting: true });
   assert.equal(lastAppliedQdr(harness.appliedUpdates), 'm3');
+});
+
+test('更新時に、旧版が残した「期間なしの維持」だけを解除する', async () => {
+  const empty = createHarness();
+  await empty.install();
+  assert.deepEqual(empty.storage, { qdr: '', keepSetting: false });
+
+  const kept = createHarness();
+  kept.storage.qdr = 'w';
+  await kept.install();
+  assert.deepEqual(kept.storage, { qdr: 'w', keepSetting: true });
+  assert.equal(lastAppliedQdr(kept.appliedUpdates), 'w');
+});
+
+test('既に期間を持つ tbs（qdr・Google の「期間を指定」）には維持中の期間を足さない', async () => {
+  const harness = createHarness();
+  await harness.send({ type: 'updateQdr', qdr: 'w' });
+  const skipRule = harness.appliedUpdates.at(-1).addRules.find((rule) => rule.id === 2);
+  const skips = (query) => new RegExp(skipRule.condition.regexFilter).test(`https://www.google.com/search?${query}`);
+
+  assert.equal(skipRule.action.type, 'allow');
+  assert.equal(skips('q=a&tbs=qdr:y'), true);
+  assert.equal(skips('q=a&tbs=cdr:1,cd_min:1/1/2020,cd_max:12/31/2020'), true);
+  assert.equal(skips('q=a&tbs=cdr%3A1%2Ccd_min%3A1%2F1%2F2020'), true);
+  assert.equal(skips('tbs=sbd:1,cdr:1,cd_min:1/1/2020&q=a'), true);
+  assert.equal(skips('q=a&tbs=isz:l'), false);
+  assert.equal(skips('q=cdr:1'), false);
 });
 
 test('DNR 更新失敗は done:false を返し、保存済み設定から再試行できる', async () => {

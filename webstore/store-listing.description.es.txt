@@ -11,7 +11,7 @@ Si activa "Mantener período", el mismo período se aplica automáticamente tamb
 
 ・Numerosos preajustes
   Puede elegir entre 3 h / 12 h / 1 día / 3 días / 1 sem. / 1 mes / 3 meses / 6 meses / 1 año / 3 años.
-  Si elige "Desactivado", se quita el período de la página que está viendo.
+  Si elige "Desactivado", se quita el período de la página que está viendo y se desactiva "Mantener período".
 
 ・Dos modos de funcionamiento (el interruptor "Mantener período")
   Desactivado (una sola vez, ajuste predeterminado): el período elegido se aplica solo a esa búsqueda, y la extensión no añade un período a la siguiente búsqueda de forma automática.
@@ -25,8 +25,8 @@ Si activa "Mantener período", el mismo período se aplica automáticamente tamb
 
 ・Integración con las herramientas de búsqueda de Google (prevalece la última acción)
   Si cambia el período en las herramientas de búsqueda de Google, "Mantener período" se desactiva automáticamente.
+  Con un período personalizado no se desactiva; el panel muestra el período que usará la próxima búsqueda.
   Si elige un período en el panel, se cambia a ese período. Las demás condiciones, como el tamaño de imagen o el orden, se conservan.
-  Siempre prevalece "la última acción realizada".
 
 ・Icono de la extensión
   Al hacer clic en el icono, se abre Google en una pestaña nueva.

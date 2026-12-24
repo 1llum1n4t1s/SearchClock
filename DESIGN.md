@@ -16,7 +16,7 @@ SearchClock は、Google Web 検索の `tbs` クエリパラメータへ期間�
 
 ## 重要な不変条件
 
-表示状態は現在URLのqdrを正本とし、維持中だけDNRルールを持ち、保存とDNR更新は直列化して有効なqdrだけを受理する。パネルは検索結果を動かさないサイド配置にする。全項目は [docs/design/invariants.md](docs/design/invariants.md)。
+表示状態は現在URLの期間（qdr / cdr）を正本とし、維持中だけDNRルールを持ち、保存とDNR更新は直列化して有効なqdrだけを受理する。パネルは検索結果を動かさないサイド配置にする。全項目は [docs/design/invariants.md](docs/design/invariants.md)。
 
 ## 採用済み設計判断
 

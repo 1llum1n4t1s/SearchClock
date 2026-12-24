@@ -1,7 +1,8 @@
 // SearchClock — Google検索ページに設定パネルを埋め込み
 // Shadow DOMでスタイルを完全に分離、Googleのライト/ダークテーマに自動対応
 // PRESETS / QDR_LABEL_KEYS / VALID_QDR_VALUES / DEFAULT_SETTINGS /
-// TBS_PARAM_KEY / QDR_PREFIX / extractQdrFromTbs / isSameSearchContext は
+// TBS_PARAM_KEY / QDR_PREFIX / extractQdrFromTbs / nonPeriodSegments / extractCustomRange /
+// periodKey / isSameSearchContext は
 // src/shared/presets.js から注入される
 // （同一 content_scripts 内で共有、manifest.json の js 配列で先に読み込まれる）
 
@@ -55,59 +56,152 @@ function urlQdr(url) {
   return extractQdrFromTbs(url.searchParams.get(TBS_PARAM_KEY)) || '';
 }
 
+// ページの絞り込み状態の表示文言。qdr が無くても Google の「期間を指定」（cdr）なら期間として示す
+function periodToLabel(qdr, customRange) {
+  if (qdr || !customRange) return qdrToLabel(qdr);
+  const { min, max } = customRange;
+  if (!min && !max) return Localizer.t('statusCustomPeriod', undefined, 'Custom range');
+  const range = `${min} – ${max}`.trim();
+  return Localizer.t('statusCustomRange', range, `Custom range: ${range}`);
+}
+
+function urlCustomRange(url) {
+  return extractCustomRange(url.searchParams.get(TBS_PARAM_KEY));
+}
+
+// 期間を選んだときの遷移先。期間以外の tbs セグメントは保持し、前の期間でのページ番号は引き継がない。
+// URLSearchParams はコロンを %3A にエンコードするため、tbs だけは手動で連結する。
+// hash を付けたまま連結すると tbs が fragment 扱いになるので、先に外して最後に戻す。
+function buildPeriodUrl(href, qdr) {
+  const url = new URL(href);
+  const segments = nonPeriodSegments(url.searchParams.get(TBS_PARAM_KEY));
+  if (qdr) segments.unshift(`${QDR_PREFIX}${qdr}`);
+  const hash = url.hash;
+  url.hash = '';
+  url.searchParams.delete(TBS_PARAM_KEY);
+  url.searchParams.delete('start');
+  const base = url.toString();
+  if (segments.length === 0) return base + hash;
+  return `${base}${base.includes('?') ? '&' : '?'}${TBS_PARAM_KEY}=${segments.join(',')}${hash}`;
+}
+
 // SW へ qdr 更新を送ってからナビゲーション。
 // SW タイムアウト・起動失敗等でコールバック未到達でもページがフリーズしないよう、
-// 強制遷移するフォールバックを持つ。二重ナビゲーションを防ぐため navigated フラグで一度きり。
+// 強制遷移するフォールバックを持つ。二重ナビゲーションを防ぐため settled フラグで一度きり。
 //
-// disableKeep=true は後勝ち（Google 検索ツールで期間変更）専用。README / ストア掲載文の
+// disableKeep=true は「オフ」の選択と、後勝ち（Google 検索ツールで期間変更）で使う。README / ストア掲載文の
 // 「Google 検索ツールで期間を変更すると拡張機能は自動オフ」を満たすため keepSetting も落とす。
 // storage 書き込みは SW 側で qdr と同一 set にまとめる：ここで直接 storage.set すると
 // 遷移でページが破棄され書き込みが取りこぼされうるため、応答を待てる SW 経由にする。
+//
+// onFail を渡すと、保存できなかったときは遷移せずに onFail を呼ぶ（維持の解除専用）。
+// 維持用のルールが残ったまま遷移すると、外したはずの期間が付け直されるため。
 const NAV_FALLBACK_MS = 3000;
+// 遷移が中断された（読み込み中止など）ときに「切り替え中」の表示を戻すまでの時間
+const PENDING_RESET_MS = 10000;
 const MESSAGE_RETRY_MS = 100;
+let lastMessageId = 0;
+let unsettledMessage = null; // 最後に送り、まだ成否が決まっていない変更
+// 保存待ちの遷移を取り消す。後から選んだ期間を、先の応答やタイムアウトで上書きしないため
+let cancelNavigation = () => {};
 
 function sendSettingsMessage(msg, retries = 1) {
-  return new Promise((resolve, reject) => {
+  // 維持の切り替えが保存される前に期間を選んだら、切り替えも一緒に送る（先の送信は再送しないため）
+  if (msg.keepSetting === undefined && unsettledMessage?.keepSetting !== undefined) {
+    msg = { type: 'updateKeepSetting', keepSetting: unsettledMessage.keepSetting, qdr: msg.qdr };
+  }
+  const messageId = ++lastMessageId;
+  unsettledMessage = msg;
+  return new Promise((resolvePromise, rejectPromise) => {
     let attempts = 0;
+    const settled = () => { if (messageId === lastMessageId) unsettledMessage = null; };
+    const resolve = () => { settled(); resolvePromise(); };
+    const reject = (err) => {
+      settled();
+      rejectPromise(Object.assign(err, { superseded: messageId !== lastMessageId }));
+    };
     const send = () => {
       attempts++;
-      chrome.runtime.sendMessage(msg, (response) => {
-        const runtimeError = chrome.runtime.lastError;
-        if (!runtimeError && response?.done) {
-          resolve();
-          return;
-        }
-        if (attempts <= retries) {
-          setTimeout(send, MESSAGE_RETRY_MS);
-          return;
-        }
-        reject(new Error(response?.error || runtimeError?.message || 'settings update failed'));
-      });
+      try {
+        chrome.runtime.sendMessage(msg, (response) => {
+          const runtimeError = chrome.runtime.lastError;
+          if (!runtimeError && response?.done) {
+            resolve();
+            return;
+          }
+          // 後から別の変更を送っていたら、古い値で上書きしないよう再送しない
+          if (attempts <= retries && messageId === lastMessageId) {
+            setTimeout(() => {
+              if (messageId === lastMessageId) send();
+              else reject(new Error('superseded by a newer change'));
+            }, MESSAGE_RETRY_MS);
+            return;
+          }
+          reject(new Error(response?.error || runtimeError?.message || 'settings update failed'));
+        });
+      } catch (err) {
+        // 拡張機能の更新後に残った古いページでは sendMessage 自体が例外を投げる
+        reject(err);
+      }
     };
     send();
   });
 }
 
-function sendQdrAndNavigate(qdr, dest, disableKeep) {
-  let navigated = false;
-  const go = () => {
-    if (navigated) return;
-    navigated = true;
-    window.location.href = dest;
+function sendQdrAndNavigate(qdr, dest, disableKeep, onFail) {
+  cancelNavigation();
+  let settled = false;
+  const settle = (action) => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(fallback);
+    action();
   };
-  const fallback = setTimeout(go, NAV_FALLBACK_MS);
+  const go = () => { window.location.href = dest; };
+  // 拡張機能の更新後に残った古いページでは何度試しても保存できないため、遷移して新しいパネルに替える
+  const fail = chrome.runtime?.id ? (onFail ?? go) : go;
+  const fallback = setTimeout(() => settle(fail), NAV_FALLBACK_MS);
+  cancelNavigation = () => settle(() => {});
   const msg = { type: 'updateQdr', qdr };
   if (disableKeep) msg.keepSetting = false;
   sendSettingsMessage(msg)
-    .then(() => {
-      clearTimeout(fallback);
-      go();
-    })
+    .then(() => settle(go))
     .catch((err) => {
-      // 一回限りモードは URL 自体に qdr を含むため、最終的には fallback で遷移を優先する。
-      // 維持モードの設定失敗は警告を残し、成功したと偽装しない。
+      // 期間は遷移先の URL 自体に含まれるため、保存に失敗しても今回の絞り込みは続ける。
+      // 維持中の保存値とのずれは、遷移後のパネルが「次の検索」の期間として示す。
       console.warn('[SearchClock] 設定更新エラー:', err?.message ?? err);
+      settle(fail);
     });
+}
+
+function readStoredSettings() {
+  return new Promise((resolve, reject) => {
+    chrome.storage.sync.get(DEFAULT_SETTINGS, (items) => {
+      if (items) resolve(items);
+      else reject(new Error(chrome.runtime.lastError?.message || 'storage read failed'));
+    });
+  });
+}
+
+// 固定表示のパネルを畳んだかどうか（この端末だけの表示設定）
+const PANEL_COLLAPSED_KEY = 'panelCollapsed';
+let panelCollapsed = false;
+
+async function loadPanelCollapsed() {
+  try {
+    const items = await chrome.storage.local.get({ [PANEL_COLLAPSED_KEY]: false });
+    panelCollapsed = items[PANEL_COLLAPSED_KEY] === true;
+  } catch (err) {
+    console.warn('[SearchClock] 表示設定の読み込み失敗:', err?.message ?? err);
+  }
+}
+
+async function savePanelCollapsed() {
+  try {
+    await chrome.storage.local.set({ [PANEL_COLLAPSED_KEY]: panelCollapsed });
+  } catch (err) {
+    console.warn('[SearchClock] 表示設定の保存失敗:', err?.message ?? err);
+  }
 }
 
 // Google が将来 #center_col を改名・廃止しても無音で全停止しないよう、複数候補を順に試す。
@@ -225,6 +319,7 @@ function initSearchClock() {
   let cachedCurrentUrl = new URL(window.location.href);
   // このページの実際の絞り込み状態（tbsパラメータが真実）
   let currentQdr = urlQdr(cachedCurrentUrl);
+  let customRange = urlCustomRange(cachedCurrentUrl);
 
   const root = document.createElement('div');
   root.id = 'searchclock-root';
@@ -238,62 +333,113 @@ function initSearchClock() {
 
   const panel = buildPanel();
   shadow.appendChild(panel);
+  const pill = buildPill();
+  shadow.appendChild(pill);
 
   // updateUI が触る要素を一度だけ解決してキャッシュ（毎回 getElementById する 7 回分を排除）
   const refs = {
     status: shadow.getElementById('sc-status'),
-    tbs: shadow.getElementById('sc-tbs'),
     panel: shadow.getElementById('sc-panel'),
+    presets: shadow.getElementById('sc-presets'),
     keepInput: shadow.getElementById('sc-keep-input'),
     keepWrap: shadow.getElementById('sc-keep'),
     modeChip: shadow.getElementById('sc-mode-chip'),
+    note: shadow.getElementById('sc-note'),
+    collapse: shadow.getElementById('sc-collapse'),
+    pill,
+    pillLabel: shadow.getElementById('sc-pill-label'),
     radios: shadow.querySelectorAll('input[name="qdr"]'),
   };
 
-  // 初期状態を反映（URLベースの qdr + storage の keepSetting）
+  // 初期状態を反映（URLベースの期間 + storage の維持設定）
   // NOTE: 旧版ではここで keepSetting=OFF 時に storage.qdr を強制クリアしていたが、
   // 複数タブで同じ Google を開いている時に「タブ A の OFF 時クリアがタブ B (ON モード) の
   // DNR ルールを破壊する」問題があったため廃止。background は keepSetting=false の間は
   // ルールを作らないので storage.qdr に残値があっても無害。
-  chrome.storage.sync.get(DEFAULT_SETTINGS, ({ keepSetting }) => {
-    updateUI(refs, currentQdr, keepSetting);
+  let settings = { ...DEFAULT_SETTINGS };
+  let saveFailed = false;
+  let pendingTimer = null; // 期間の切り替え中だけ非 null
+  let pendingQdr = '';     // 切り替え先の期間（pendingTimer が非 null の間だけ有効）
+
+  const render = () => {
+    if (pendingTimer !== null) return; // 遷移待ちの表示を保存完了の通知で上書きしない
+    updateUI(refs, { qdr: currentQdr, customRange, settings, saveFailed });
+  };
+  const reloadSettings = async () => {
+    try {
+      settings = await readStoredSettings();
+    } catch (err) {
+      console.warn('[SearchClock] 設定の読み込み失敗:', err?.message ?? err);
+    }
+    render();
+  };
+  const endPending = () => {
+    clearTimeout(pendingTimer);
+    pendingTimer = null;
+    refs.presets.removeAttribute('aria-busy');
+  };
+  const beginPending = (qdr) => {
+    endPending();
+    saveFailed = false;
+    render();
+    for (const radio of refs.radios) radio.checked = radio.value === qdr;
+    const label = qdrToLabel(qdr);
+    refs.status.textContent = Localizer.t('statusSwitching', label, `Switching to: ${label}`);
+    refs.presets.setAttribute('aria-busy', 'true');
+    pendingQdr = qdr;
+    pendingTimer = setTimeout(() => {
+      endPending();
+      render();
+    }, NAV_FALLBACK_MS + PENDING_RESET_MS);
+  };
+  // 維持を解除できなかったとき。遷移すると外した期間が付け直されるため、ページに留まって示す
+  const showReleaseFailure = () => {
+    unsettledMessage = null; // 失敗を示した後の選択へは引き継がない
+    endPending();
+    saveFailed = true;
+    reloadSettings();
+  };
+  // 検索のたびに初期表示が読み上げられないよう、最初の反映が済んでからライブ領域にする
+  reloadSettings().then(() => {
+    refs.status.setAttribute('role', 'status');
+    refs.note.setAttribute('role', 'status');
   });
 
   // プリセット選択 → background.jsのルール更新完了を待ってからナビゲーション
   for (const radio of refs.radios) {
     radio.addEventListener('change', () => {
       const qdr = radio.value;
-      // URLSearchParams はコロンを %3A にエンコードしてしまうため手動で tbs を構築。
-      // 既存 tbs から qdr セグメントだけ除去し、画像サイズ (isz) / ソート (sbd) などの
-      // ユーザー指定フィルタは保持する。
-      const url = new URL(window.location.href);
-      const existingTbs = url.searchParams.get(TBS_PARAM_KEY);
-      // url.toString() は fragment まで含めて直列化するため、hash を退避せずに末尾へ
-      // tbs を連結すると `...#frag&tbs=qdr:y` となり tbs がクエリではなく fragment 扱いになる。
-      // 先に hash を外してクエリを組み立て、最後に戻す。
-      const hash = url.hash;
-      url.hash = '';
-      url.searchParams.delete(TBS_PARAM_KEY);
-      let dest = url.toString();
-
-      const otherSegments = existingTbs
-        ? existingTbs.split(',').filter((s) => !s.startsWith(QDR_PREFIX))
-        : [];
-      const newSegments = qdr ? [`${QDR_PREFIX}${qdr}`, ...otherSegments] : otherSegments;
-      if (newSegments.length > 0) {
-        dest += (dest.includes('?') ? '&' : '?') + `${TBS_PARAM_KEY}=${newSegments.join(',')}`;
+      const dest = buildPeriodUrl(window.location.href, qdr);
+      beginPending(qdr);
+      if (qdr) {
+        sendQdrAndNavigate(qdr, dest);
+        return;
       }
-      dest += hash;
-
-      // storage.qdr を更新しておく：
-      //   ON モードなら declarativeNetRequest ルールが再構築される
-      //   OFF モードなら background はルールを作らないが、storage の値は表示同期に使われる
-      sendQdrAndNavigate(qdr, dest);
+      // 「オフ」は維持も解除する。維持だけ残すと、期間が無いのに「維持中」と表示される
+      sendQdrAndNavigate('', dest, true, settings.keepSetting ? showReleaseFailure : undefined);
     });
   }
 
+  // ラジオの既定動作では矢印キーを押すたびに選択が変わって検索が走る。
+  // 矢印キーは移動だけにし、Space（既定動作）か Enter で確定する。
+  const ARROW_STEP = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+  shadow.getElementById('sc-presets').addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+    const radios = [...refs.radios];
+    const index = radios.indexOf(e.target);
+    if (index < 0) return;
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      radios[index].click();
+    } else if (ARROW_STEP[e.key]) {
+      e.preventDefault();
+      radios[(index + ARROW_STEP[e.key] + radios.length) % radios.length].focus();
+    }
+  });
+
   // 「期間を維持」switch のトグル
   // OFF→ON 切替時は、今このページで適用されている qdr (URL の tbs 由来) を新しい維持値として保存。
+  // 期間の切り替え中は、画面に示している切り替え先を保存する。
   // 「1年で絞り込み中に維持を ON にしたら 1年が引き継がれる」直感に合わせた挙動。
   // ON→OFF 切替時は keepSetting だけ変える（storage.qdr は次の updateQdr メッセージまで残るが、
   // background が keepSetting=false の間は DNR ルールを作らないので無害）。
@@ -301,64 +447,75 @@ function initSearchClock() {
   // タイマーへ遅延すると、直後のチップ選択やページ破棄でユーザーの変更が失われる。
   refs.keepInput.addEventListener('change', async () => {
     const next = !!refs.keepInput.checked;
+    const qdr = pendingTimer !== null ? pendingQdr : currentQdr;
     // updateUI で disabled にしているが、キーボード操作や race を念のため二重防御。
     // プリセット外 qdr は表示だけ行い、DNR へ保存できない値での維持 ON は拒否する。
-    if (next && (!currentQdr || !VALID_QDR_VALUES.has(currentQdr))) {
+    if (next && (!qdr || !VALID_QDR_VALUES.has(qdr))) {
       refs.keepInput.checked = false;
       return;
     }
     const updates = { type: 'updateKeepSetting', keepSetting: next };
-    if (next) updates.qdr = currentQdr;
+    if (next) updates.qdr = qdr;
+    saveFailed = false;
     try {
       await sendSettingsMessage(updates);
+      // onChanged の到着順に依存しないよう、保存できた値をここで反映する
+      settings = { ...settings, keepSetting: next, ...(next ? { qdr: updates.qdr } : {}) };
+      saveFailed = false;
+      render();
     } catch (err) {
+      if (err.superseded) return; // 後から送った変更の結果で表示する
       console.warn('[SearchClock] keepSetting 保存失敗:', err?.message ?? err);
-      refs.keepInput.checked = !next; // UI ロールバック
+      // 保存だけ成功してルール適用に失敗した場合もあるため、保存値を読み直して表示へ反映する
+      saveFailed = true;
+      await reloadSettings();
     }
   });
 
   // 外部からの変更を監視
-  //   - keepSetting 変更 → pin pill の表示更新
-  //   - qdr 変更 → URL は不変なので状態カードは更新しない（URLが真実）
+  //   - ページの期間は URL が正本なので変えない
+  //   - 維持中の保存値がページの期間と違えば「次の検索」の期間として示す
   const storageListener = (changes, area) => {
     if (area !== 'sync') return;
-    if (changes.keepSetting) {
-      updateUI(refs, currentQdr, !!changes.keepSetting.newValue);
+    if (!changes.keepSetting && !changes.qdr) return;
+    for (const key of Object.keys(DEFAULT_SETTINGS)) {
+      if (changes[key]) settings = { ...settings, [key]: changes[key].newValue ?? DEFAULT_SETTINGS[key] };
     }
+    saveFailed = false; // 時間切れの後に保存できた場合も、失敗の表示を残さない
+    render();
   };
   chrome.storage.onChanged.addListener(storageListener);
 
   // Google検索ツールの期間フィルター変更を検出 → 拡張機能をオフ（後勝ち）
-  // tbs 全体ではなく qdr セグメントだけを比較することで、画像サイズ等の
+  // tbs 全体ではなく期間（qdr / cdr）だけを比較することで、画像サイズ等の
   // 期間外 tbs 変更（"isz:l,qdr:y" 等）での誤発動を防ぐ。
-  let currentQdrParam = extractQdrFromTbs(cachedCurrentUrl.searchParams.get(TBS_PARAM_KEY));
+  let currentPeriodKey = periodKey(cachedCurrentUrl.searchParams.get(TBS_PARAM_KEY));
 
   const clickHandler = (e) => {
     const link = e.target.closest('a');
     if (!link || !link.href) return;
     // 文字列レベルの早期リターンで URL パースコストを削減
-    // /search 含まないリンクは無関係。tbs 含まず & 現在も qdr 無しなら判定不要。
+    // /search 含まないリンクは無関係。tbs 含まず & 現在も期間無しなら判定不要。
     const href = link.href;
     if (!href.includes('/search')) return;
-    if (!href.includes('tbs=') && !currentQdrParam) return;
+    if (!href.includes('tbs=') && !currentPeriodKey) return;
 
     try {
       const linkUrl = new URL(href);
       if (linkUrl.hostname !== cachedCurrentUrl.hostname) return;
       if (linkUrl.pathname !== '/search') return;
-      // 同じ検索語・検索タイプ内の qdr 変更だけを Google 検索ツールの後勝ちとみなす。
+      // 同じ検索語・検索タイプ内の期間変更だけを Google 検索ツールの後勝ちとみなす。
       // 関連検索や udm ベースの画像・ショッピング・AI モード切替は通常ナビゲーションとして
       // DNR に委ね、維持モードを解除しない。
       if (!isSameSearchContext(cachedCurrentUrl, linkUrl)) return;
 
-      const linkQdr = extractQdrFromTbs(linkUrl.searchParams.get(TBS_PARAM_KEY));
+      const linkPeriodKey = periodKey(linkUrl.searchParams.get(TBS_PARAM_KEY));
 
-      // qdr セグメントが変わっていない → 期間以外の tbs 変更なので対象外
-      if (linkQdr === currentQdrParam) return;
+      // 期間が変わっていない → 期間以外の tbs 変更なので対象外
+      if (linkPeriodKey === currentPeriodKey) return;
 
-      if (linkQdr === null) {
-        // qdr が消えるリンク（「期間指定なし」を選んだ）→ 現在 qdr がある場合のみ対象
-        if (!currentQdrParam) return;
+      if (linkPeriodKey === null) {
+        // 期間が消えるリンク（「期間指定なし」を選んだ）
         // 検索結果内のリンクは対象外
         if (link.closest('#rso')) return;
       }
@@ -376,7 +533,9 @@ function initSearchClock() {
       // 第3引数 true: 後勝ちは「拡張機能を自動オフ」なので keepSetting も落とす。
       // 落とさないと storage.qdr='' で DNR ルールが無いのにモードチップだけ「維持中」に
       // 残り、次の検索フォーム実行で絞り込まれない偽の維持表示になる。
-      sendQdrAndNavigate('', linkUrl.href, true);
+      // 期間なしへのリンクで維持を解除できないときは、期間が付け直されるため「オフ」と同じ扱いにする。
+      const releaseOnly = linkPeriodKey === null && settings.keepSetting;
+      sendQdrAndNavigate('', linkUrl.href, true, releaseOnly ? showReleaseFailure : undefined);
     } catch (err) {
       console.warn('[SearchClock] リンク処理エラー:', err instanceof Error ? err.message : err);
     }
@@ -386,12 +545,18 @@ function initSearchClock() {
   // bfcache 復元時に状態を再評価（cachedCurrentUrl が古いままだと clickHandler が誤判定するため）
   const pageshowHandler = (e) => {
     if (!e.persisted) return;
+    // 戻る前に残っていたタイマー・送信で、復元したページの遷移や古い値の再送を起こさない
+    cancelNavigation();
+    unsettledMessage = null;
+    lastMessageId++;
     cachedCurrentUrl = new URL(window.location.href);
     currentQdr = urlQdr(cachedCurrentUrl);
-    currentQdrParam = extractQdrFromTbs(cachedCurrentUrl.searchParams.get(TBS_PARAM_KEY));
-    chrome.storage.sync.get(DEFAULT_SETTINGS, ({ keepSetting }) => {
-      updateUI(refs, currentQdr, keepSetting);
-    });
+    customRange = urlCustomRange(cachedCurrentUrl);
+    currentPeriodKey = periodKey(cachedCurrentUrl.searchParams.get(TBS_PARAM_KEY));
+    endPending();
+    saveFailed = false;
+    render();
+    reloadSettings();
   };
   window.addEventListener('pageshow', pageshowHandler);
 
@@ -400,6 +565,25 @@ function initSearchClock() {
   const slot = findSlot();
   placeRoot(root, slot);
   const slotParent = root.parentNode;
+
+  // 固定表示は検索結果に重なり得るため、そのときだけ小さなボタンへ畳めるようにする
+  const applyCollapsed = () => {
+    const isFloat = slot.mode === 'float';
+    const collapsed = isFloat && panelCollapsed;
+    refs.collapse.hidden = !isFloat;
+    refs.panel.hidden = collapsed;
+    refs.pill.hidden = !collapsed;
+    root.style.width = collapsed ? 'auto' : `${PANEL_WIDTH}px`;
+  };
+  const toggleCollapsed = (collapsed) => {
+    panelCollapsed = collapsed;
+    applyCollapsed();
+    (collapsed ? refs.pill : refs.collapse).focus();
+    savePanelCollapsed();
+  };
+  refs.collapse.addEventListener('click', () => toggleCollapsed(true));
+  refs.pill.addEventListener('click', () => toggleCollapsed(false));
+  applyCollapsed();
 
   // 破棄時の後始末。親と祖父母の両方を observe しているため同一フレームで 2 回 callback されうる。
   // cleaned フラグで二重実行を防止する。
@@ -412,6 +596,7 @@ function initSearchClock() {
     window.removeEventListener('pageshow', pageshowHandler);
     window.removeEventListener('resize', resizeHandler);
     clearTimeout(resizeTimer);
+    clearTimeout(pendingTimer);
     observer.disconnect();
   };
   // 画面幅の変化や #rhs の後出しで最適な差し込み先が変わったら作り直す。
@@ -451,38 +636,64 @@ function initSearchClock() {
   window.addEventListener('resize', resizeHandler);
 }
 
-// UI 全体の状態を更新（qdr は URL から導出した実絞り込み、keepSetting は維持モード）
+// パネル下部の短い案内。保存の失敗 → 維持中の期間のずれ → 維持できない理由の順に優先する
+function noteText({ qdr, settings, saveFailed }, canKeep) {
+  if (saveFailed) return Localizer.t('noteSaveFailed', undefined, "Couldn't save. Please try again.");
+  if (settings.keepSetting) {
+    if (settings.qdr === qdr && qdr) return '';
+    const next = qdrToLabel(VALID_QDR_VALUES.has(settings.qdr) ? settings.qdr : '');
+    return Localizer.t('noteNextSearch', next, `Next search: ${next}`);
+  }
+  return canKeep ? '' : Localizer.t('noteChoosePeriod', undefined, 'Choose a period to keep it');
+}
+
+function keepTitle({ qdr, customRange, settings }, canKeep) {
+  if (settings.keepSetting) return Localizer.t('keepTitleKeeping', undefined, 'Keeping the period: it also applies to your next search.');
+  if (canKeep) return Localizer.t('keepTitleOnce', undefined, 'Once only: turns off automatically on your next search.');
+  return qdr || customRange
+    ? Localizer.t('keepTitleGoogleSet', undefined, 'Showing a period set by Google. Choose a preset to keep it.')
+    : Localizer.t('keepTitleNeedPeriod', undefined, "Choose a period first. It can't be kept while unset.");
+}
+
+// UI 全体の状態を更新
+//   qdr / customRange: URL から導出したこのページの絞り込み
+//   settings: 保存済みの維持設定（次の検索に効く値）
 // refs は initSearchClock で一度だけキャッシュされた DOM 参照
-function updateUI(refs, qdr, keepSetting) {
+function updateUI(refs, state) {
+  const { qdr, customRange, settings } = state;
+  const { keepSetting } = settings;
+  const hasPeriod = !!qdr || !!customRange;
   for (const radio of refs.radios) {
-    radio.checked = radio.value === (qdr || '');
+    // 「期間を指定」中はどれも選択しない。「オフ」を選択済みにすると解除の操作ができなくなる
+    radio.checked = radio.value === qdr && (!!qdr || !customRange);
   }
 
-  refs.status.textContent = qdrToLabel(qdr);
-  refs.tbs.textContent = qdr ? `${QDR_PREFIX}${qdr}` : '—';
-  refs.panel.classList.toggle('is-active', !!qdr);
+  const label = periodToLabel(qdr, customRange);
+  // 同じ文言の書き直しで読み上げが繰り返されないよう、変わったときだけ更新する
+  if (refs.status.textContent !== label) refs.status.textContent = label;
+  refs.status.title = label;
+  refs.panel.classList.toggle('is-active', hasPeriod);
 
   const canKeep = !!qdr && VALID_QDR_VALUES.has(qdr);
-  // 期間未設定またはプリセット外 qdr で維持 ON にすると、background が値を受理できず
+  // 期間未設定またはプリセット外の期間で維持 ON にすると、background が値を受理できず
   // バッジだけ「維持中」になる偽状態が成立する。先にプリセット選択を促すため disable。
-  // ただし既に維持 ON の状態（維持中に「オフ」チップを選んだ直後など）では disable しない。
-  // ON のまま操作不能にすると「維持中表示だが解除できない」袋小路になり、
-  // 別の期間を選び直すまで OFF に戻せなくなるため（ON 方向だけを change ハンドラで拒否する）。
+  // ただし既に維持 ON の状態では disable しない。ON のまま操作不能にすると
+  // 「維持中表示だが解除できない」袋小路になるため（ON 方向だけを change ハンドラで拒否する）。
   refs.keepInput.disabled = !canKeep && !keepSetting;
   refs.keepInput.checked = !!keepSetting;
-  refs.keepWrap.title = !canKeep
-    ? qdr
-      ? Localizer.t('keepTitleGoogleSet', undefined, 'Showing a period set by Google. Choose a preset to keep it.')
-      : Localizer.t('keepTitleNeedPeriod', undefined, "Choose a period first. It can't be kept while unset.")
-    : keepSetting
-      ? Localizer.t('keepTitleKeeping', undefined, 'Keeping the period: it also applies to your next search.')
-      : Localizer.t('keepTitleOnce', undefined, 'Once only: turns off automatically on your next search.');
+  refs.keepWrap.title = keepTitle(state, canKeep);
+  const note = noteText(state, canKeep);
+  if (refs.note.textContent !== note) refs.note.textContent = note;
+  refs.note.classList.toggle('is-error', state.saveFailed);
   // モード表示: ON=keep / OFF=once（常時表示で「壊れた」誤認を防ぐ）
   const mode = keepSetting ? 'keep' : 'once';
   refs.modeChip.textContent = keepSetting
     ? Localizer.t('modeChipKeep', undefined, 'Kept')
     : Localizer.t('modeChipOnce', undefined, 'Once only');
   refs.modeChip.dataset.mode = mode;
+  // 畳むと案内が隠れるため、次の検索の期間と保存の失敗はボタンにも出す
+  const pillNote = keepSetting || state.saveFailed ? note || refs.modeChip.textContent : '';
+  refs.pillLabel.textContent = pillNote ? `${label} · ${pillNote}` : label;
 }
 
 // DOM 要素を 1 行で組み立てる小さなヘルパ。
@@ -510,17 +721,16 @@ function buildPresetChip({ shortKey, en, value }) {
   return el('label', { className: 'sc-preset', dataset: value ? undefined : { off: 'true' } }, [
     el('input', { type: 'radio', name: 'qdr', value }),
     el('span', { className: 'sc-chip' }, [
-      el('span', { className: 'sc-chip-jp', text: Localizer.t(shortKey, undefined, en) }),
-      el('span', { className: 'sc-chip-en', text: en }),
+      el('span', { className: 'sc-chip-label', text: Localizer.t(shortKey, undefined, en) }),
     ]),
   ]);
 }
 
 // パネルを DOM API で組み立てる。サイドに置く縦長コンパクト構成:
-//   1 段目: mark · title …… モードチップ
-//   2 段目: 状態 …… tbs
+//   1 段目: mark · title …… モードチップ（固定表示では折りたたみボタンも）
+//   2 段目: 状態
 //   3 段目: プリセット（4 列グリッド）
-//   4 段目: 「期間を維持」switch
+//   4 段目: 案内 …… 「期間を維持」switch
 // id 付きの要素は initSearchClock の refs と updateUI が参照する。
 function buildPanel() {
   return el('div', { className: 'sc-panel', id: 'sc-panel' }, [
@@ -530,24 +740,32 @@ function buildPanel() {
       el('span', { className: 'sc-title', text: 'SearchClock' }),
       // モードチップ（右寄せ・現在のモードを常時可視化、once 誤認防止）
       el('span', { className: 'sc-mode-chip', id: 'sc-mode-chip', dataset: { mode: 'once' }, text: Localizer.t('modeChipOnce', undefined, 'Once only') }),
+      el('button', {
+        type: 'button',
+        className: 'sc-collapse',
+        id: 'sc-collapse',
+        hidden: true,
+        title: Localizer.t('collapsePanel', undefined, 'Collapse panel'),
+        attrs: { 'aria-label': Localizer.t('collapsePanel', undefined, 'Collapse panel') },
+      }, [buildIconSvg(14, [['polyline', { points: '6,9 12,15 18,9' }]])]),
     ]),
     // ─── 状態行 ─────
     el('div', { className: 'sc-status-row' }, [
       el('span', { className: 'sc-status', id: 'sc-status', text: Localizer.t('statusNone', undefined, 'No period set') }),
-      // tbs ラベル（右寄せ）
-      el('span', { className: 'sc-tbs-wrap' }, [
-        el('span', { className: 'sc-tbs-label', text: 'tbs=' }),
-        el('span', { className: 'sc-tbs', id: 'sc-tbs', text: '—' }),
-      ]),
     ]),
     // ─── プリセット（4 列グリッド） ─────
-    el('div', { className: 'sc-presets' }, PRESETS.map(buildPresetChip)),
-    // ─── フッター：「期間を維持」switch + 日本語ラベル ─────
+    el('div', {
+      className: 'sc-presets',
+      id: 'sc-presets',
+      attrs: { role: 'radiogroup', 'aria-label': Localizer.t('periodGroupLabel', undefined, 'Search period') },
+    }, PRESETS.map(buildPresetChip)),
+    // ─── フッター：案内 + 「期間を維持」switch ─────
     el('div', { className: 'sc-footer' }, [
+      el('span', { className: 'sc-note', id: 'sc-note' }),
       el('label', { className: 'sc-keep', id: 'sc-keep' }, [
         el('span', { className: 'sc-keep-label', text: Localizer.t('keepLabel', undefined, 'Keep period') }),
         el('span', { className: 'sc-keep-switch' }, [
-          el('input', { type: 'checkbox', id: 'sc-keep-input', attrs: { 'aria-label': Localizer.t('keepLabel', undefined, 'Keep period') } }),
+          el('input', { type: 'checkbox', id: 'sc-keep-input', attrs: { 'aria-label': Localizer.t('keepLabel', undefined, 'Keep period'), 'aria-describedby': 'sc-note' } }),
           el('span', { className: 'sc-keep-track', attrs: { 'aria-hidden': 'true' } }),
         ]),
       ]),
@@ -555,29 +773,49 @@ function buildPanel() {
   ]);
 }
 
+// 固定表示のパネルを畳んだときの小さなボタン。押すとパネルへ戻る
+function buildPill() {
+  return el('button', {
+    type: 'button',
+    className: 'sc-pill',
+    id: 'sc-pill',
+    hidden: true,
+    title: Localizer.t('expandPanel', undefined, 'Open SearchClock panel'),
+    attrs: { 'aria-expanded': 'false' },
+  }, [
+    buildLogoSvg(14),
+    el('span', { className: 'sc-pill-label', id: 'sc-pill-label' }),
+  ]);
+}
+
 function buildLogoSvg(size) {
+  return buildIconSvg(size, [
+    ['circle', { cx: 12, cy: 12, r: 10 }],
+    ['polyline', { points: '12,6 12,12 16,14' }],
+  ]);
+}
+
+// 線だけの装飾アイコン。意味は隣の文字か aria-label が担う
+function buildIconSvg(size, shapes) {
   const SVG_NS = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(SVG_NS, 'svg');
-  svg.setAttribute('class', 'sc-logo');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('width', String(size));
-  svg.setAttribute('height', String(size));
-  svg.setAttribute('fill', 'none');
-  svg.setAttribute('stroke', 'currentColor');
-  svg.setAttribute('stroke-width', '2');
-  svg.setAttribute('stroke-linecap', 'round');
-  svg.setAttribute('stroke-linejoin', 'round');
-
-  const circle = document.createElementNS(SVG_NS, 'circle');
-  circle.setAttribute('cx', '12');
-  circle.setAttribute('cy', '12');
-  circle.setAttribute('r', '10');
-  svg.appendChild(circle);
-
-  const hand = document.createElementNS(SVG_NS, 'polyline');
-  hand.setAttribute('points', '12,6 12,12 16,14');
-  svg.appendChild(hand);
-
+  const create = (tag, attrs) => {
+    const node = document.createElementNS(SVG_NS, tag);
+    for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, String(value));
+    return node;
+  };
+  const svg = create('svg', {
+    class: 'sc-logo',
+    viewBox: '0 0 24 24',
+    width: size,
+    height: size,
+    fill: 'none',
+    stroke: 'currentColor',
+    'stroke-width': 2,
+    'stroke-linecap': 'round',
+    'stroke-linejoin': 'round',
+    'aria-hidden': 'true',
+  });
+  svg.append(...shapes.map(([tag, attrs]) => create(tag, attrs)));
   return svg;
 }
 
@@ -599,6 +837,7 @@ const THEME_DARK = `
       --rule: #3a3b3f;
       --rule-strong: #4c4e53;
       --accent: #8fb4d9;
+      --error: #f0a49a;
       --on-accent: #101418;
     }
   `;
@@ -613,6 +852,7 @@ const THEME_LIGHT = `
       --rule: #dcdcda;
       --rule-strong: #c2c3c0;
       --accent: #2f5d8a;
+      --error: #a3352a;
       --on-accent: #ffffff;
     }
   `;
@@ -631,7 +871,6 @@ const STYLES_COMMON = `
       letter-spacing: 0;
       font-variant-numeric: tabular-nums;
       color: var(--ink);
-      --sc-mono: "SFMono-Regular", "Cascadia Mono", Consolas, "Courier New", monospace;
       --sc-ease: ease;
     }
 
@@ -654,7 +893,7 @@ const STYLES_COMMON = `
     }
     .sc-header .sc-mode-chip { margin-left: auto; }
 
-    /* ── 状態行（状態 …… tbs） ─────────── */
+    /* ── 状態行 ─────────── */
     .sc-status-row {
       display: flex;
       align-items: baseline;
@@ -691,17 +930,6 @@ const STYLES_COMMON = `
     }
     .sc-panel.is-active .sc-status { color: var(--ink); }
 
-    .sc-tbs-wrap {
-      margin-left: auto;
-      display: inline-flex; align-items: baseline; gap: 0;
-      font-family: var(--sc-mono);
-      font-size: 11px;
-      flex-shrink: 0;
-    }
-    .sc-tbs-label { color: var(--ink-faint); }
-    .sc-tbs { color: var(--ink-faint); }
-    .sc-panel.is-active .sc-tbs { color: var(--ink); }
-
     /* ── Mode chip（1回限り / 維持中の常時可視化） ── */
     .sc-mode-chip {
       font-size: 11px;
@@ -715,10 +943,61 @@ const STYLES_COMMON = `
       color: var(--ink-soft);
     }
 
-    /* ── Footer（期間を維持） ─────────────── */
+    /* ── 折りたたみ（固定表示のときだけ） ── */
+    .sc-collapse {
+      display: grid;
+      place-items: center;
+      width: 28px;
+      height: 28px;
+      margin: -4px -4px -4px 0;
+      padding: 0;
+      flex-shrink: 0;
+      color: var(--ink-soft);
+      background: var(--paper-card);
+      border: 1px solid var(--rule);
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .sc-collapse:hover, .sc-pill:hover { border-color: var(--rule-strong); }
+    .sc-collapse:focus-visible, .sc-pill:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+    .sc-pill {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      max-width: 100%;
+      min-height: 36px;
+      padding: 4px 12px;
+      font: inherit;
+      font-weight: 500;
+      color: var(--ink);
+      background: var(--paper);
+      border: 1px solid var(--rule-strong);
+      border-radius: 12px;
+      cursor: pointer;
+    }
+    .sc-pill .sc-logo { flex-shrink: 0; color: var(--ink-soft); }
+    .sc-pill-label {
+      min-width: 0;
+      overflow-wrap: anywhere;
+      text-align: start;
+    }
+    [hidden] { display: none !important; }
+
+    /* ── Footer（案内 …… 期間を維持） ─────────────── */
+    .sc-note {
+      flex: 1;
+      min-width: 0;
+      color: var(--ink-soft);
+      overflow-wrap: anywhere;
+    }
+    .sc-note.is-error { color: var(--error); font-weight: 500; }
     .sc-footer {
       display: flex;
-      justify-content: flex-end;
+      align-items: center;
+      gap: 8px;
       padding: 0 12px 12px;
     }
 
@@ -820,10 +1099,8 @@ const STYLES_COMMON = `
 
     .sc-chip {
       display: flex;
-      flex-direction: row;
-      align-items: baseline;
+      align-items: center;
       justify-content: center;
-      gap: 4px;
       padding: 4px;
       background: var(--paper-card);
       border: 1px solid var(--rule);
@@ -839,7 +1116,7 @@ const STYLES_COMMON = `
       white-space: nowrap;
       overflow: hidden;
     }
-    .sc-chip-jp {
+    .sc-chip-label {
       font-size: 12px;
       font-weight: 500;
       color: var(--ink);
@@ -847,35 +1124,61 @@ const STYLES_COMMON = `
       overflow: hidden;
       text-overflow: ellipsis;
     }
-    .sc-chip-en {
-      font-family: var(--sc-mono);
-      font-size: 11px;
-      color: var(--ink-faint);
-    }
 
     .sc-preset:hover .sc-chip {
       border-color: var(--rule-strong);
     }
-    .sc-preset:hover .sc-chip-en { color: var(--ink-soft); }
 
     .sc-preset input:checked + .sc-chip {
       border-color: var(--accent);
       background: var(--accent);
     }
-    .sc-preset input:checked + .sc-chip .sc-chip-jp,
-    .sc-preset input:checked + .sc-chip .sc-chip-en { color: var(--on-accent); }
+    .sc-preset input:checked + .sc-chip .sc-chip-label { color: var(--on-accent); }
 
     /* 「オフ」の選択中はアクセントを使わず、面と罫線だけで示す */
     .sc-preset[data-off="true"] input:checked + .sc-chip {
       background: var(--paper-deep);
       border-color: var(--ink-soft);
     }
-    .sc-preset[data-off="true"] input:checked + .sc-chip .sc-chip-jp { color: var(--ink); }
-    .sc-preset[data-off="true"] input:checked + .sc-chip .sc-chip-en { color: var(--ink-soft); }
+    .sc-preset[data-off="true"] input:checked + .sc-chip .sc-chip-label { color: var(--ink); }
 
     .sc-preset input:focus-visible + .sc-chip {
       outline: 2px solid var(--accent);
       outline-offset: 2px;
+    }
+
+    /* 維持できない間は、押せるオフの状態と見分けられるようにする */
+    .sc-keep:has(input:disabled) {
+      background: transparent;
+      border-color: var(--rule);
+      cursor: not-allowed;
+    }
+    .sc-keep:has(input:disabled) .sc-keep-label { color: var(--ink-faint); }
+    .sc-keep-switch input:disabled { cursor: not-allowed; }
+    .sc-keep-switch input:disabled + .sc-keep-track { opacity: 0.45; }
+
+    /* 強制カラー（ハイコントラスト）では背景色が消えるため、選択とスイッチの状態をシステム色で示す */
+    @media (forced-colors: active) {
+      .sc-preset input:checked + .sc-chip,
+      .sc-preset[data-off="true"] input:checked + .sc-chip {
+        forced-color-adjust: none;
+        background: Highlight;
+        border-color: Highlight;
+      }
+      .sc-preset input:checked + .sc-chip .sc-chip-label,
+      .sc-preset[data-off="true"] input:checked + .sc-chip .sc-chip-label { color: HighlightText; }
+      .sc-preset input:focus-visible + .sc-chip { outline-color: CanvasText; }
+      .sc-keep-track {
+        forced-color-adjust: none;
+        background: Canvas;
+        box-shadow: 0 0 0 1px CanvasText;
+      }
+      .sc-keep-track::before { background: CanvasText; }
+      .sc-keep-switch input:checked + .sc-keep-track { background: Highlight; }
+      .sc-keep-switch input:checked + .sc-keep-track::before { background: HighlightText; }
+      .sc-keep:has(input:disabled) .sc-keep-label { color: GrayText; }
+      .sc-keep-switch input:disabled + .sc-keep-track { opacity: 1; box-shadow: 0 0 0 1px GrayText; }
+      .sc-keep-switch input:disabled + .sc-keep-track::before { background: GrayText; }
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -894,8 +1197,8 @@ function getStyles(dark) {
 // 全 const/function 宣言の初期化後に注入を起動（const は巻き上げされず TDZ になるため、
 // 冒頭で initSearchClock を呼ぶと STYLES_DARK/LIGHT 参照が ReferenceError になる）。
 // DOM上の既存要素で多重注入を防止（content scriptのletフラグはナビゲーションでリセットされるため不可）
-// 保存済みの言語を読み込んでから注入する（読み込み前に作ると標準言語で一瞬出るため）。
-Localizer.ready.then(() => {
+// 保存済みの言語と折りたたみ状態を読み込んでから注入する（読み込み前に作ると標準言語で一瞬出るため）。
+Promise.all([Localizer.ready, loadPanelCollapsed()]).then(() => {
   if (!document.getElementById('searchclock-root')) {
     initSearchClock();
   }

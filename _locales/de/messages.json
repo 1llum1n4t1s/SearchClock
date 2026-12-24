@@ -86,6 +86,51 @@
       }
     }
   },
+  "statusCustomPeriod": {
+    "message": "Benutzerdefinierter Zeitraum"
+  },
+  "statusCustomRange": {
+    "message": "Benutzerdefinierter Zeitraum: $RANGE$",
+    "placeholders": {
+      "RANGE": {
+        "content": "$1",
+        "example": "1/1/2020 – 12/31/2020"
+      }
+    }
+  },
+  "statusSwitching": {
+    "message": "Wechsel zu: $PERIOD$…",
+    "placeholders": {
+      "PERIOD": {
+        "content": "$1",
+        "example": "Within 1 year"
+      }
+    }
+  },
+  "noteNextSearch": {
+    "message": "Nächste Suche: $PERIOD$",
+    "placeholders": {
+      "PERIOD": {
+        "content": "$1",
+        "example": "Within 1 year"
+      }
+    }
+  },
+  "noteChoosePeriod": {
+    "message": "Zum Beibehalten Zeitraum wählen"
+  },
+  "noteSaveFailed": {
+    "message": "Speichern fehlgeschlagen. Bitte versuchen Sie es erneut."
+  },
+  "periodGroupLabel": {
+    "message": "Suchzeitraum"
+  },
+  "collapsePanel": {
+    "message": "Bereich einklappen"
+  },
+  "expandPanel": {
+    "message": "SearchClock-Bereich öffnen"
+  },
   "modeChipKeep": {
     "message": "Beibehalten"
   },

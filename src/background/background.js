@@ -25,8 +25,8 @@ const GOOGLE_DOMAINS = [
 ];
 
 const ADD_RULE_ID = 1;     // tbs パラメータが無い URL に新規追加
-const SKIP_RULE_ID = 2;    // 既に qdr を含む tbs はそのまま通す
-const MERGE_RULE_ID = 3;   // tbs 有り & qdr 無し: 既存セグメント保持して qdr を先頭に挿入
+const SKIP_RULE_ID = 2;    // 既に期間（qdr / cdr）を含む tbs はそのまま通す
+const MERGE_RULE_ID = 3;   // tbs 有り & 期間無し: 既存セグメント保持して qdr を先頭に挿入
 
 // バッジ色
 //   ON: インクブルーのアクセント（presets.js の ACCENT_COLOR を共有。パネルの配色とは独立）
@@ -51,7 +51,8 @@ function enqueueUpdateRules(settingsUpdates) {
     .catch(() => {}) // 前段の失敗で後続を止めない
     .then(async () => {
       if (settingsUpdates) {
-        await chrome.storage.sync.set(settingsUpdates);
+        const updates = typeof settingsUpdates === 'function' ? await settingsUpdates() : settingsUpdates;
+        if (updates) await chrome.storage.sync.set(updates);
       }
       const settings = await readSettings();
       await updateRules(settings.qdr, settings.keepSetting);
@@ -67,8 +68,8 @@ function enqueueUpdateRules(settingsUpdates) {
 // チップ選択時の URL は content.js が手動で tbs を付与するので、その回限りは効く。
 //
 // ルール構成（既存 tbs 値を保持しつつ qdr を付与する 3 段構成）:
-//   SKIP  (priority 3, allow)   : tbs に qdr セグメント含む → そのまま通す
-//   MERGE (priority 2, redirect): tbs あり & qdr なし → 既存セグメントを保持し qdr を先頭挿入
+//   SKIP  (priority 3, allow)   : tbs に qdr か cdr（Google の「期間を指定」）を含む → そのまま通す
+//   MERGE (priority 2, redirect): tbs あり & 期間なし → 既存セグメントを保持し qdr を先頭挿入
 //                                  (例 tbs=isz:l → tbs=qdr:y,isz:l)
 //   ADD   (priority 1, redirect): tbs なし → addOrReplaceParams で qdr=Y を新規追加
 async function updateRules(qdr, keepSetting) {
@@ -96,6 +97,8 @@ async function updateRules(qdr, keepSetting) {
           // 受理する。共有 URL や URLSearchParams で生成されたリンクで encoded 形式が来た時に
           // MERGE_RULE が誤って既存 qdr を非qdr と判定して上書きするのを防ぐ。
           //
+          // cdr も期間指定なので対象に含める。含めないと MERGE_RULE が qdr を足し、期間指定が二重になる。
+          //
           // `/search` パス制約: Maps (`/maps?tbs=lrf:...`)、Shopping (`/search?tbm=shop&tbs=p_ord:...`
           // は /search なので可)、Images など他の Google サービスへ波及しないよう、
           // クエリは `/search?` 直後に限定する。ADD_RULE も同じ regexFilter で揃えている。
@@ -103,7 +106,7 @@ async function updateRules(qdr, keepSetting) {
           // 両方を受理する。旧 `[^#]*[?&]tbs=` は `/search\?` で `?` を消費済みのため先頭 tbs に
           // マッチせず、SKIP/MERGE が空振りして ADD_RULE が tbs 全体を置換していた。
           // 末尾が `&` 固定なので `&atbs=` のような部分一致は従来どおり弾ける。
-          regexFilter: '^https?://[^/]+/search\\?(?:[^#]*&)?tbs=[^&]*qdr(?::|%3[Aa])',
+          regexFilter: '^https?://[^/]+/search\\?(?:[^#]*&)?tbs=[^&]*[qc]dr(?::|%3[Aa])',
           requestDomains: GOOGLE_DOMAINS,
           resourceTypes: ['main_frame'],
         },
@@ -216,6 +219,12 @@ function initRules() {
   return enqueueUpdateRules();
 }
 
+// 旧版は「オフ」を選んでも維持を残したため、期間が無いのに維持中の保存値があれば解除する
+async function releaseEmptyKeep() {
+  const { qdr, keepSetting } = await chrome.storage.sync.get(DEFAULT_SETTINGS);
+  return keepSetting && !qdr ? { keepSetting: false } : null;
+}
+
 // 更新後は同梱辞書が古い可能性があるため、作り直してからルール・ツールチップを確定する
 async function initOnInstalled() {
   try {
@@ -224,7 +233,7 @@ async function initOnInstalled() {
   } catch (err) {
     console.warn('[SearchClock] 言語辞書の更新失敗:', err?.message ?? err);
   }
-  return initRules();
+  return enqueueUpdateRules(releaseEmptyKeep);
 }
 
 chrome.runtime.onInstalled.addListener(initOnInstalled);

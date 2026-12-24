@@ -86,6 +86,51 @@
       }
     }
   },
+  "statusCustomPeriod": {
+    "message": "カスタム期間"
+  },
+  "statusCustomRange": {
+    "message": "カスタム期間：$RANGE$",
+    "placeholders": {
+      "RANGE": {
+        "content": "$1",
+        "example": "1/1/2020 – 12/31/2020"
+      }
+    }
+  },
+  "statusSwitching": {
+    "message": "$PERIOD$に切り替え中…",
+    "placeholders": {
+      "PERIOD": {
+        "content": "$1",
+        "example": "Within 1 year"
+      }
+    }
+  },
+  "noteNextSearch": {
+    "message": "次の検索：$PERIOD$",
+    "placeholders": {
+      "PERIOD": {
+        "content": "$1",
+        "example": "Within 1 year"
+      }
+    }
+  },
+  "noteChoosePeriod": {
+    "message": "期間を選ぶと維持できます"
+  },
+  "noteSaveFailed": {
+    "message": "保存できませんでした。もう一度お試しください。"
+  },
+  "periodGroupLabel": {
+    "message": "検索期間"
+  },
+  "collapsePanel": {
+    "message": "パネルを折りたたむ"
+  },
+  "expandPanel": {
+    "message": "SearchClockのパネルを開く"
+  },
   "modeChipKeep": {
     "message": "維持中"
   },

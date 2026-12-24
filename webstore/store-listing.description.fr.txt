@@ -11,7 +11,7 @@ Si vous activez « Conserver la période », la même période s’applique au
 
 ・De nombreux préréglages
   Vous pouvez choisir parmi 3 h / 12 h / 1 jour / 3 jours / 1 sem. / 1 mois / 3 mois / 6 mois / 1 an / 3 ans.
-  Si vous choisissez « Désactivé », la période de la page affichée est supprimée.
+  Si vous choisissez « Désactivé », la période de la page affichée est supprimée et « Conserver la période » est désactivé.
 
 ・Deux modes de fonctionnement (l’interrupteur « Conserver la période »)
   Désactivé (une seule fois, réglage par défaut) : la période choisie ne s’applique qu’à cette recherche, et l’extension n’ajoute pas automatiquement de période à la recherche suivante.
@@ -25,8 +25,8 @@ Si vous activez « Conserver la période », la même période s’applique au
 
 ・Compatibilité avec les outils de recherche Google (la dernière action prime)
   Si vous modifiez la période dans les outils de recherche Google, « Conserver la période » est désactivé automatiquement.
+  Une période personnalisée ne le désactive pas ; le panneau indique alors la période utilisée pour la prochaine recherche.
   Si vous choisissez une période dans le panneau, la page bascule vers cette période. Les autres critères, comme la taille des images ou l’ordre de tri, sont conservés.
-  C’est toujours « la dernière action effectuée » qui prime.
 
 ・Icône de l’extension
   Un clic sur l’icône ouvre Google dans un nouvel onglet.

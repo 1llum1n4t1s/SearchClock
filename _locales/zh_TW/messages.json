@@ -86,6 +86,51 @@
       }
     }
   },
+  "statusCustomPeriod": {
+    "message": "自訂時間範圍"
+  },
+  "statusCustomRange": {
+    "message": "自訂時間範圍：$RANGE$",
+    "placeholders": {
+      "RANGE": {
+        "content": "$1",
+        "example": "1/1/2020 – 12/31/2020"
+      }
+    }
+  },
+  "statusSwitching": {
+    "message": "正在切換至：$PERIOD$…",
+    "placeholders": {
+      "PERIOD": {
+        "content": "$1",
+        "example": "Within 1 year"
+      }
+    }
+  },
+  "noteNextSearch": {
+    "message": "下次搜尋：$PERIOD$",
+    "placeholders": {
+      "PERIOD": {
+        "content": "$1",
+        "example": "Within 1 year"
+      }
+    }
+  },
+  "noteChoosePeriod": {
+    "message": "選擇時間範圍後即可保持"
+  },
+  "noteSaveFailed": {
+    "message": "無法儲存，請再試一次。"
+  },
+  "periodGroupLabel": {
+    "message": "搜尋時間範圍"
+  },
+  "collapsePanel": {
+    "message": "收合面板"
+  },
+  "expandPanel": {
+    "message": "開啟 SearchClock 面板"
+  },
   "modeChipKeep": {
     "message": "已保持"
   },
